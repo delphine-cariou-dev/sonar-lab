@@ -32,6 +32,7 @@ class Environment:
     hs: np.ndarray             # (ny, nx) hauteur significative (m)
     description: str = ""
     date: str = ""
+    tp: np.ndarray | None = None   # (ny, nx) période pic de la houle (s), optionnelle
     _c: np.ndarray | None = field(default=None, repr=False)
 
     # ------------------------------------------------------------------
@@ -60,6 +61,34 @@ class Environment:
             k = np.argmin((jj - j) ** 2 + (ii - i) ** 2)
             v = float(self.hs[jj[k], ii[k]])
         return v
+
+    def tp_at(self, lat, lon):
+        """Période pic (s) ; à défaut, estimée depuis Hs (mer de vent, Tp ≈ 4.5 √Hs)."""
+        if self.tp is not None:
+            j, i = self._idx(lat, lon)
+            v = float(self.tp[j, i])
+            if np.isfinite(v):
+                return v
+        return float(4.5 * np.sqrt(max(self.hs_at(lat, lon), 0.05)))
+
+    def is_sea(self, lat, lon):
+        if not (self.lat[0] <= lat <= self.lat[-1] and self.lon[0] <= lon <= self.lon[-1]):
+            return False
+        return np.isfinite(self.bathy_at(lat, lon))
+
+    def default_point(self):
+        """Point de départ : le plus proche du centre en eau profonde (> 1000 m, sinon > 100 m)."""
+        LON, LAT = np.meshgrid(self.lon, self.lat)
+        b = np.nan_to_num(self.bathy, nan=0)
+        ok = b > 1000
+        if not ok.any():
+            ok = b > 100
+        if not ok.any():
+            ok = np.isfinite(self.bathy)
+        d = (LAT - self.lat.mean()) ** 2 + ((LON - self.lon.mean()) * np.cos(np.radians(self.lat.mean()))) ** 2
+        d = np.where(ok, d, np.inf)
+        j, i = np.unravel_index(np.argmin(d), d.shape)
+        return float(self.lat[j]), float(self.lon[i])
 
     def profile_at(self, lat, lon):
         """Profils T(z), S(z) au point de grille le plus proche."""
@@ -252,11 +281,12 @@ def load_netcdf_environment(path):
     # Hs : comble les trous côtiers par diffusion simple
     hs_f = np.where(np.isnan(hs), np.nanmean(hs), hs)
     hs = np.where(np.isnan(hs), gaussian_filter(hs_f, 2), hs)
+    tp = ds["VTPK"].values.astype(float) if "VTPK" in ds else None
 
     date = str(ds.attrs.get("date", ""))
     return Environment(
         name=f"Copernicus · {date}" if date else "Copernicus",
-        lon=lon, lat=lat, depth=depth, bathy=bathy, T=T, S=S, hs=hs,
+        lon=lon, lat=lat, depth=depth, bathy=bathy, T=T, S=S, hs=hs, tp=tp,
         description=ds.attrs.get("description", "Copernicus Marine Service (GLO PHY + GLO WAV)"),
         date=date,
     )

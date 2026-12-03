@@ -67,8 +67,10 @@ sonar_tp/
   propagation.py   tracé de rayons, champ de TL
   signals.py       impulsions, synthèse du signal reçu, filtre adapté, CFAR   (à venir)
   simulation.py    orchestration d'un ping                                     (à venir)
-  figures.py       figures Plotly                                              (à venir)
-app.py             interface Dash                                              (à venir)
+  figures.py       figures Plotly
+app.py             interface Dash
+assets/style.css   thème de l’interface
+sonar_tp/submarine.py  dimensions et silhouette du sous-marin
 scripts/           téléchargement Copernicus + aperçu des données
 docs/TP.md         énoncé du TP, étape par étape
 tests/             tests unitaires
@@ -81,9 +83,10 @@ tests/             tests unitaires
 - [ ] Tracé de rayons + TL
 - [ ] Synthèse du signal reçu (écho, réverbération, bruit)
 - [ ] Filtre adapté, CFAR, bilan sonar
-- [ ] Interface Dash
+- [x] Interface Dash : positionnement du sous-marin (carte, immersion, cap, vue de côté, profils)
+- [ ] Interface Dash : ping et visualisation du signal reçu
 - [x] Script de téléchargement Copernicus (T/S, bathymétrie, Hs) + aperçu
-- [ ] Brancher les données Copernicus dans l’interface
+- [x] Données Copernicus sélectionnables dans l’interface
 - [ ] Pour aller plus loin : milieu dépendant de la distance, Doppler, formation de voies
 
 ## Références
