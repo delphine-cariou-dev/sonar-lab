@@ -65,8 +65,8 @@ sonar_tp/
   physics.py       formules d'acoustique sous-marine
   environment.py   environnement synthétique + lecture NetCDF Copernicus
   propagation.py   tracé de rayons, champ de TL
-  signals.py       impulsions, synthèse du signal reçu, filtre adapté, CFAR   (à venir)
-  simulation.py    orchestration d'un ping                                     (à venir)
+  signals.py       impulsions, synthèse du signal reçu, filtre adapté, CFAR
+  simulation.py    orchestration d’un ping (frégate -> sous-marin)
   figures.py       figures Plotly
 app.py             interface Dash
 assets/style.css   thème de l’interface
@@ -81,12 +81,13 @@ tests/             tests unitaires
 
 - [x] Formules physiques (célérité, absorption, bruit, interfaces)
 - [x] Environnement synthétique
-- [ ] Tracé de rayons + TL
-- [ ] Synthèse du signal reçu (écho, réverbération, bruit)
-- [ ] Filtre adapté, CFAR, bilan sonar
+- [x] Tracé de rayons + TL
+- [x] Synthèse du signal reçu (écho, bruit)
+- [ ] Réverbération (surface, fond, volume)
+- [x] Filtre adapté, CFAR, bilan sonar
 - [x] Interface Dash : positionnement du sous-marin (carte, immersion, cap, vue de côté, profils)
 - [x] Interface Dash : placement de la frégate (sonar de coque), coupe frégate → sous-marin
-- [ ] Interface Dash : ping et visualisation du signal reçu
+- [x] Interface Dash : ping du sonar de coque et visualisation du signal reçu
 - [x] Script de téléchargement Copernicus (T/S, bathymétrie, Hs) + aperçu
 - [x] Données Copernicus sélectionnables dans l’interface
 - [ ] Pour aller plus loin : milieu dépendant de la distance, Doppler, formation de voies

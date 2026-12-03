@@ -15,11 +15,16 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from dash import Dash, Input, Output, State, ctx, dcc, html
+import uuid
+from collections import OrderedDict
+
+from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
-from sonar_tp.figures import (LAYERS, map_figure, profile_figure, section_figure,
+from sonar_tp.figures import (LAYERS, map_figure, ping_budget_figure, ping_section_figure,
+                              ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
+from sonar_tp.simulation import PingParams, run_ping
 from sonar_tp.physics import sound_speed_mackenzie
 from sonar_tp.ship import FRIGATE, aspect_angle, offset, range_bearing
 from sonar_tp.submarine import SUB
@@ -34,8 +39,8 @@ def discover_sources():
     src = {}
     for f in sorted((ROOT / "data").glob("*.nc"), reverse=True):
         src[f"nc:{f.name}"] = f"Copernicus · {f.stem}"
-    src["synth:ete"] = "Synthétique · été"
-    src["synth:hiver"] = "Synthétique · hiver"
+    if not src:  # secours : aucun fichier téléchargé
+        src["synth:ete"] = "Synthétique (aucun fichier Copernicus dans data/)"
     return src
 
 
@@ -123,6 +128,23 @@ def default_ship(env, sub, dist=12000.0):
     return dict(lat=sub["lat"], lon=sub["lon"], heading=0.0)
 
 
+PINGS: "OrderedDict[str, dict]" = OrderedDict()   # résultats gardés côté serveur
+
+
+def store_ping(res):
+    key = uuid.uuid4().hex
+    PINGS[key] = res
+    while len(PINGS) > 8:
+        PINGS.popitem(last=False)
+    return key
+
+
+def same_geometry(res, ship, sub):
+    a, b = res["stamp"]["ship"], res["stamp"]["sub"]
+    return all(abs(a[k] - ship[k]) < 1e-9 for k in ("lat", "lon")) and \
+        all(abs(b[k] - sub[k]) < 1e-9 for k in ("lat", "lon", "depth", "heading"))
+
+
 # ---------------------------------------------------------------------------
 # Mise en page
 # ---------------------------------------------------------------------------
@@ -185,6 +207,41 @@ app.layout = html.Div(className="app", children=[
                     html.Span("Dôme sous l'étrave"),
                 ]),
             ], className="ship-card"),
+            card("Sonar de coque · émission", [
+                html.Div(className="grid2", children=[
+                    html.Div([html.Label("Fréquence (kHz)", className="field-label"),
+                              dcc.Input(id="f0", type="number", value=7.0, min=0.5, max=50, step=0.5,
+                                        debounce=True, className="field amber")]),
+                    html.Div([html.Label("Niveau SL (dB)", className="field-label"),
+                              dcc.Input(id="sl", type="number", value=225, min=180, max=240, step=1,
+                                        debounce=True, className="field amber")]),
+                ]),
+                html.Label("Impulsion", className="field-label"),
+                dcc.RadioItems(id="pulse", value="CW", className="radio-seg amber-seg", options=[
+                    {"label": "CW (fréquence pure)", "value": "CW"}, {"label": "LFM (chirp)", "value": "LFM"}]),
+                html.Div(className="grid2", children=[
+                    html.Div([html.Label("Durée (ms)", className="field-label"),
+                              dcc.Input(id="tp", type="number", value=100, min=5, max=2000, step=5,
+                                        debounce=True, className="field amber")]),
+                    html.Div([html.Label("Bande LFM (Hz)", className="field-label"),
+                              dcc.Input(id="bw", type="number", value=1000, min=50, max=5000, step=50,
+                                        debounce=True, className="field amber")]),
+                    html.Div([html.Label("Site (°, + bas)", className="field-label"),
+                              dcc.Input(id="tilt", type="number", value=0, min=-30, max=60, step=1,
+                                        debounce=True, className="field amber")]),
+                    html.Div([html.Label("Ouverture vert. (°)", className="field-label"),
+                              dcc.Input(id="bwv", type="number", value=15, min=3, max=90, step=1,
+                                        debounce=True, className="field amber")]),
+                ]),
+                html.Label("Effets pris en compte", className="field-label"),
+                dcc.Checklist(id="effects", value=[], className="checks", options=[
+                    {"label": "Houle (surface rugueuse, Hs local)", "value": "houle"},
+                    {"label": "Bruit ambiant (vent, trafic)", "value": "bruit"},
+                ]),
+                html.Div("Aucun effet coché = cas idéal.", className="hint"),
+                html.Button("▶  PING", id="ping-btn", className="ping-btn"),
+                html.Div(id="ping-msg", className="hint"),
+            ], className="ship-card"),
             card("Sous-marin", [
                 html.Div(id="pos", className="pos"),
                 html.Label("Immersion de l'axe (m)", htmlFor="depth", className="field-label"),
@@ -228,7 +285,24 @@ app.layout = html.Div(className="app", children=[
                     dcc.Graph(id="side", config={"displaylogo": False}),
                 ]),
             ]),
-            html.Div(className="panel", children=[dcc.Graph(id="section", config={"displaylogo": False})]),
+            dcc.Store(id="ping"),
+            html.Div(className="panel", children=[
+                html.Div(className="panel-head", children=[
+                    html.Div(id="ping-banner", className="banner"),
+                    dcc.RadioItems(id="section-view", value="tl", className="radio-pills small", options=[
+                        {"label": "Pertes TL", "value": "tl"}, {"label": "Rayons", "value": "rays"}]),
+                ]),
+                dcc.Loading(dcc.Graph(id="section", config={"displaylogo": False}), type="circle",
+                            color="#fbbf24"),
+            ]),
+            html.Div(id="results", className="panel", children=[
+                dcc.Tabs(id="res-tab", value="signal", className="tabs", children=[
+                    dcc.Tab(label="Signal reçu", value="signal", className="tab", selected_className="tab--sel"),
+                    dcc.Tab(label="Bilan sonar", value="budget", className="tab", selected_className="tab--sel"),
+                    dcc.Tab(label="Trajets", value="paths", className="tab", selected_className="tab--sel"),
+                ]),
+                html.Div(id="res-body"),
+            ]),
             html.Div(className="panel", children=[dcc.Graph(id="profiles", config={"displaylogo": False})]),
         ]),
     ]),
@@ -317,7 +391,7 @@ def update_ship(click, heading, source, n_aim, ship, sub, mode):
 
 
 @app.callback(
-    Output("map", "figure"), Output("side", "figure"), Output("section", "figure"),
+    Output("map", "figure"), Output("side", "figure"),
     Output("profiles", "figure"), Output("kpis", "children"), Output("pos", "children"),
     Output("ship-pos", "children"), Output("badge", "children"),
     Input("sub", "data"), Input("ship", "data"), Input("layer", "value"), Input("source", "value"),
@@ -347,9 +421,98 @@ def render(sub, ship, layer, source, tab):
 
     side = (ship_view_figure(env, ship, info_ship) if tab == "ship" else side_view_figure(env, sub, info))
     badge = [html.Span("●", className="dot"), env.name]
-    return (map_figure(env, layer, sub, ship, geo), side, section_figure(env, ship, sub, geo, info_ship),
+    return (map_figure(env, layer, sub, ship, geo), side,
             profile_figure(env, sub, info, ship), kpis, fmt(sub["lat"], sub["lon"]),
             fmt(ship["lat"], ship["lon"]), badge)
+
+
+@app.callback(
+    Output("ping", "data"), Output("ping-msg", "children"),
+    Input("ping-btn", "n_clicks"),
+    State("f0", "value"), State("sl", "value"), State("pulse", "value"), State("tp", "value"),
+    State("bw", "value"), State("tilt", "value"), State("bwv", "value"), State("effects", "value"),
+    State("sub", "data"), State("ship", "data"), State("source", "value"),
+    prevent_initial_call=True,
+)
+def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source):
+    env = get_env(source)
+    effects = effects or []
+    p = PingParams(f0=float(f0 or 7) * 1000, SL=float(sl or 225), pulse=pulse,
+                   Tp=float(tp or 100) / 1000, B=float(bw or 1000), tilt=float(tilt or 0),
+                   bw_v=float(bwv or 15), houle="houle" in effects, bruit="bruit" in effects)
+    geo = geometry(ship, sub)
+    res = run_ping(env, ship, sub, p, geo["aspect"])
+    res["env"] = source
+    return store_ping(res), ""
+
+
+@app.callback(
+    Output("section", "figure"), Output("ping-banner", "children"), Output("res-body", "children"),
+    Output("results", "style"),
+    Input("ping", "data"), Input("sub", "data"), Input("ship", "data"), Input("source", "value"),
+    Input("section-view", "value"), Input("res-tab", "value"),
+)
+def render_ping(key, sub, ship, source, view, tab):
+    env = get_env(source)
+    res = PINGS.get(key) if key else None
+    if res is None or res.get("env") != source or not same_geometry(res, ship, sub):
+        info_ship = point_info(env, ship["lat"], ship["lon"], FRIGATE.immersion_sonar)
+        fig = section_figure(env, ship, sub, geometry(ship, sub), info_ship)
+        msg = ("Géométrie modifiée depuis le dernier ping : relancez ▶ PING." if res is not None
+               else "Placez la frégate et le sous-marin, réglez l'émission puis lancez ▶ PING.")
+        return fig, html.Span(msg, className="banner-muted"), None, {"display": "none"}
+
+    b = res["budget"]
+    fig = ping_section_figure(res, sub, view)
+    ideal = res["ideal"]
+    det = res["detections"]
+    near = [d for d in det if abs(d["r_km"] - res["geo"]["dist"] / 1000) < 0.6]
+    if ideal:
+        verdict, tone = ("Écho reçu", "good") if np.isfinite(b["EL"]) else ("Aucun trajet : zone d'ombre", "bad")
+    else:
+        verdict, tone = (("Sous-marin détecté", "good") if near else ("Non détecté", "bad"))
+    chips = [
+        html.Span(verdict, className=f"verdict {tone}"),
+        html.Span(f"TL {b['TL']:.1f} dB"), html.Span(f"TS {b['TS']:.1f} dB"),
+        html.Span(f"EL {b['EL']:.1f} dB"),
+    ]
+    if not ideal:
+        chips += [html.Span(f"RSB sortie {b['snr_out']:.1f} dB"), html.Span(f"excès de signal {b['SE']:+.1f} dB")]
+    else:
+        chips += [html.Span("cas idéal : pas de bruit")]
+    banner = html.Div(className="chips-row", children=chips)
+
+    if tab == "budget":
+        rows = [("Niveau source SL", f"{b['SL']:.0f} dB re 1 µPa @ 1 m"),
+                ("Pertes aller TL", f"{b['TL']:.1f} dB"),
+                ("Index de cible TS", f"{b['TS']:.1f} dB (aspect {res['geo']['aspect']:.0f}°)"),
+                ("Niveau d'écho EL = SL − 2TL + TS", f"{b['EL']:.1f} dB re 1 µPa"),
+                ("Bande effective", f"{b['B_eff']:.0f} Hz"),
+                ("Bruit ambiant NL (densité)", f"{b['NL_spec']:.1f} dB re 1 µPa²/Hz (vent {b['wind']:.1f} m/s)"),
+                ("Indice de directivité DI", f"{b['DI']:.1f} dB")]
+        if not ideal:
+            rows += [("Bruit dans la bande NL + 10 log B − DI", f"{b['NL_B']:.1f} dB"),
+                     ("RSB en entrée", f"{b['snr_in']:.1f} dB"),
+                     ("Gain de traitement 10 log(B·T)", f"{b['gain']:.1f} dB"),
+                     ("Seuil de détection (Pd 50 %, Pfa 1e-4)", f"{b['DT']:.1f} dB"),
+                     ("Excès de signal SE", f"{b['SE']:+.1f} dB")]
+        table = html.Table(className="table", children=[html.Tr([html.Td(a), html.Td(v)]) for a, v in rows])
+        body = html.Div(className="row", children=[
+            html.Div(className="grow", children=[dcc.Graph(figure=ping_budget_figure(res),
+                                                           config={"displaylogo": False})]),
+            html.Div(className="side", children=[table]),
+        ])
+    elif tab == "paths":
+        head = html.Tr([html.Th("Arrivée (s)"), html.Th("Niveau (dB)"), html.Th("Aller"), html.Th("Retour")])
+        trs = [html.Tr([html.Td(f"{a['t']:.4f}"), html.Td(f"{a['level']:.1f}"),
+                        html.Td(a["aller"]), html.Td(a["retour"])]) for a in res["arrivals"][:15]]
+        body = html.Div(className="paths", children=[
+            html.Div("Chaque écho combine un trajet aller et un trajet retour. "
+                     "Notation : nS mF = n réflexions en surface, m sur le fond.", className="hint"),
+            html.Table(className="table", children=[head, *trs])])
+    else:
+        body = dcc.Graph(figure=ping_signal_figure(res), config={"displaylogo": False})
+    return fig, banner, body, {}
 
 
 if __name__ == "__main__":

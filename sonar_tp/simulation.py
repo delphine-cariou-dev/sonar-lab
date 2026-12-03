@@ -1,0 +1,179 @@
+"""
+Orchestration d'un ping du sonar de coque vers le sous-marin.
+
+Chaîne : profil T/S à la frégate -> tracé de rayons sur la coupe
+frégate -> sous-marin -> trajets propres vers le sous-marin -> écho
+(aller-retour, index de cible selon l'aspect) -> signal reçu -> filtre
+adapté -> bilan sonar.
+
+Hypothèses (à rappeler en entretien) :
+  * milieu stratifié : le profil de célérité ne dépend que de z (profil à la
+    frégate, prolongé en profondeur par celui du point le plus profond de la coupe) ;
+  * pertes incohérentes (sommes d'intensités), pas d'interférences entre trajets ;
+  * aller et retour par les mêmes familles de trajets (réciprocité) ;
+  * antenne de réception = antenne d'émission (monostatique), pointée vers la cible.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+
+import numpy as np
+
+from .physics import (albersheim_snr_db, beam_pattern_power, directivity_index,
+                      wenz_noise_db, wind_from_hs)
+from .propagation import trace
+from .ship import FRIGATE, range_bearing
+from .signals import (ca_cfar, effective_bandwidth, make_pulse, matched_filter,
+                      peak_decimate, synthesize, to_db)
+from .submarine import SUB
+
+
+@dataclass
+class PingParams:
+    f0: float = 7000.0         # Hz, fréquence centrale
+    pulse: str = "CW"          # "CW" ou "LFM"
+    Tp: float = 0.1            # s, durée d'impulsion
+    B: float = 1000.0          # Hz, bande (LFM)
+    SL: float = 225.0          # dB re 1 µPa @ 1 m
+    tilt: float = 0.0          # ° site du faisceau (positif vers le bas)
+    bw_v: float = 15.0         # ° ouverture verticale (-3 dB)
+    bw_h: float = 10.0         # ° ouverture horizontale (-3 dB)
+    houle: bool = False        # surface rugueuse (Hs local)
+    bruit: bool = False        # bruit ambiant (Wenz)
+    sediment: str = "sable"
+    n_rays: int = 1201
+
+
+def target_strength_sub(aspect_deg):
+    """Index de cible générique d'un sous-marin (dB) : ~+10 dB par l'avant/l'arrière,
+    ~+25 dB par le travers (reflet spéculaire de la coque)."""
+    return 10.0 + 15.0 * abs(np.sin(np.radians(aspect_deg)))
+
+
+def _ray_profile(env, ship, r, zb, lat_s, lon_s):
+    """Profil T/S à la frégate, prolongé sous son fond par celui du point le plus profond."""
+    z, T, S = env.profile_at(ship["lat"], ship["lon"])
+    fond_ship = env.bathy_at(ship["lat"], ship["lon"])
+    k = int(np.argmax(zb))
+    if zb[k] > fond_ship + 1:
+        _, T2, S2 = env.profile_at(lat_s[k], lon_s[k])
+        deep = z > fond_ship
+        T = np.where(deep, T2, T)
+        S = np.where(deep, S2, S)
+    return z, T, S
+
+
+def run_ping(env, ship, sub, p: PingParams, aspect_deg):
+    dist, brg = range_bearing(ship["lat"], ship["lon"], sub["lat"], sub["lon"])
+    rmax = max(dist * 1.25, dist + 2000.0, 4000.0)
+    r_b, z_b, lat_s, lon_s = env.section(ship["lat"], ship["lon"], brg, rmax, n=700)
+    z_b = np.maximum(z_b, 2.0)
+    z, T, S = _ray_profile(env, ship, r_b, z_b, lat_s, lon_s)
+
+    hs = env.hs_at(ship["lat"], ship["lon"])
+    beam = lambda th: beam_pattern_power(th, p.tilt, p.bw_v, floor_db=-25.0)  # noqa: E731
+    res = trace(z, T, S, r_b, z_b, z_src=FRIGATE.immersion_sonar, f_hz=p.f0,
+                hs=hs if p.houle else 0.0, sediment=p.sediment, rmax=rmax,
+                tilt_deg=p.tilt, beam_fn=beam, n_rays=p.n_rays,
+                target=(dist, sub["depth"]))
+
+    # ---- Échos : couples (aller k, retour l) de familles de trajets ------------
+    TS = target_strength_sub(aspect_deg)
+    ts_lin = 10 ** (TS / 10)
+    sl_lin = 10 ** (p.SL / 10)
+    G = res.target_groups
+    arrivals, arr_info = [], []
+    for gk in G:
+        for gl in G:
+            P = sl_lin * gk["I"] * gl["I"] * ts_lin
+            arrivals.append((gk["tau"] + gl["tau"], P))
+            arr_info.append(dict(t=gk["tau"] + gl["tau"], level=10 * np.log10(P),
+                                 aller=f"{gk['ns']}S{gk['nb']}F", retour=f"{gl['ns']}S{gl['nb']}F"))
+    if arrivals:
+        pmax = max(a[1] for a in arrivals)
+        keep = [i for i, a in enumerate(arrivals) if a[1] > pmax * 1e-6]
+        arrivals = [arrivals[i] for i in keep]
+        arr_info = sorted([arr_info[i] for i in keep], key=lambda d: -d["level"])
+
+    tl_target = -10 * np.log10(max(res.target_I, 1e-30))
+    EL = 10 * np.log10(sum(a[1] for a in arrivals)) if arrivals else -np.inf
+
+    # ---- Bruit ------------------------------------------------------------------
+    wind = float(wind_from_hs(hs))
+    NL_spec, NL_comps = wenz_noise_db(p.f0, wind)
+    NL_spec = float(NL_spec)
+    DI = float(directivity_index(p.bw_h, p.bw_v))
+    B_eff = effective_bandwidth(p.pulse, p.Tp, p.B)
+    fs = float(max(4 * B_eff, 2000.0))
+    noise_power = 10 ** ((NL_spec + 10 * np.log10(fs) - DI) / 10) if p.bruit else 0.0
+
+    # ---- Signal reçu & filtre adapté ----------------------------------------------
+    pulse = make_pulse(p.pulse, p.Tp, p.B, fs)
+    t_end = max(2 * rmax / 1480.0, (max(a[0] for a in arrivals) + 1.0) if arrivals else 0.0)
+    x = synthesize(arrivals, pulse, fs, t_end, noise_power, seed=1)
+    y = matched_filter(x, pulse)
+    t = np.arange(len(x)) / fs
+    c_mean = 1500.0
+    P_x, P_y = np.abs(x) ** 2, np.abs(y) ** 2
+
+    # Plancher d'affichage dans le cas idéal (pas de bruit)
+    floor = (EL - 90) if np.isfinite(EL) else 0.0
+    lvl_x = to_db(P_x + 10 ** (floor / 10))
+    lvl_y = to_db(P_y + 10 ** (floor / 10))
+
+    # Détection
+    snr = dict()
+    det = []
+    if p.bruit and np.isfinite(EL):
+        NL_B = NL_spec + 10 * np.log10(B_eff) - DI
+        gain = 10 * np.log10(max(B_eff * p.Tp, 1.0))
+        DT = float(albersheim_snr_db(0.5, 1e-4))
+        snr = dict(NL_B=NL_B, snr_in=EL - NL_B, gain=gain, snr_out=EL - NL_B + gain, DT=DT,
+                   SE=EL - NL_B + gain - DT)
+        # fenêtres d'entraînement larges (1 s) et garde couvrant l'étalement des trajets multiples,
+        # pour que les échos multitrajets ne masquent pas la cible ; Pfa = 1e-6
+        thr = ca_cfar(P_y, n_train=int(1.0 * fs), n_guard=int((p.Tp + 0.3) * fs), pfa=1e-6)
+        above = P_y > thr
+        above[: int(2 * p.Tp * fs)] = False
+        idx = np.nonzero(above)[0]
+        if len(idx):
+            # regroupe les franchissements contigus et garde le maximum de chaque paquet
+            splits = np.split(idx, np.nonzero(np.diff(idx) > int(fs / B_eff) + 1)[0] + 1)
+            for grp in splits:
+                k = grp[np.argmax(P_y[grp])]
+                det.append(dict(t=float(t[k]), r_km=float(t[k] * c_mean / 2 / 1000), level=float(lvl_y[k])))
+        thr_db = to_db(thr + 10 ** (floor / 10))
+    else:
+        thr_db = None
+
+    # ---- Fenêtre de zoom autour du premier écho -------------------------------------
+    t_first = min(a[0] for a in arrivals) if arrivals else dist * 2 / c_mean
+    t_last = max(a[0] for a in arrivals) if arrivals else t_first
+    z0 = max(t_first - max(0.15, 1.5 * p.Tp), 0)
+    z1 = min(t_last + p.Tp + max(0.15, 1.5 * p.Tp), t[-1])
+    mz = (t >= z0) & (t <= z1)
+
+    td, lx = peak_decimate(t, lvl_x)
+    _, ly = peak_decimate(t, lvl_y)
+    tz, lxz = peak_decimate(t[mz], lvl_x[mz], 3000)
+    _, lyz = peak_decimate(t[mz], lvl_y[mz], 3000)
+    thr_d = peak_decimate(t, thr_db)[1] if thr_db is not None else None
+    thr_z = peak_decimate(t[mz], thr_db[mz], 3000)[1] if thr_db is not None else None
+    sig_z = x[mz][:: max(1, int(mz.sum() // 3000))]
+
+    rc = 0.5 * (res.r_edges[1:] + res.r_edges[:-1])
+    zc = 0.5 * (res.z_edges[1:] + res.z_edges[:-1])
+
+    return dict(
+        stamp=dict(ship=dict(ship), sub=dict(sub)), params=asdict(p),
+        geo=dict(dist=dist, bearing=brg, aspect=aspect_deg),
+        section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl),
+        rays=res.rays_plot, eigen=G, arrivals=arr_info,
+        budget=dict(SL=p.SL, TL=tl_target, TS=TS, EL=EL, NL_spec=NL_spec, DI=DI, wind=wind, hs=hs,
+                    B_eff=B_eff, **snr),
+        noise_comps={k: float(v) for k, v in NL_comps.items()},
+        series=dict(t=td, lx=lx, ly=ly, thr=thr_d, tz=tz, lxz=lxz, lyz=lyz, thr_z=thr_z,
+                    re_z=np.real(sig_z), t_re=t[mz][:: max(1, int(mz.sum() // 3000))],
+                    t_first=t_first, floor=floor, fs=fs),
+        detections=det, ideal=not p.bruit,
+    )

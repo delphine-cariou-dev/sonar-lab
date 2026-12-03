@@ -405,3 +405,153 @@ def section_figure(env, ship, sub, geo, info_ship):
     fig.update_yaxes(range=[zmax, -0.04 * zmax], title="Profondeur (m)")
     _style(fig, height=380, margin=dict(l=60, r=15, t=36, b=45))
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Résultats du ping
+# ---------------------------------------------------------------------------
+EIGEN_COLORS = ["#22d3ee", "#a78bfa", "#f472b6", "#a3e635", "#fb923c", "#60a5fa", "#facc15", "#34d399"]
+
+
+def _path_label(g):
+    parts = []
+    if g["ns"] == 0 and g["nb"] == 0:
+        return "direct"
+    if g["ns"]:
+        parts.append(f"{g['ns']} surf.")
+    if g["nb"]:
+        parts.append(f"{g['nb']} fond")
+    return " + ".join(parts)
+
+
+def ping_section_figure(res, sub, view="tl"):
+    """Coupe frégate -> sous-marin avec champ de pertes, rayons et trajets propres."""
+    g = res["grid"]
+    rk = g["r"] / 1000
+    r_b, z_b = res["section"]["r"], res["section"]["zb"]
+    zmax = float(g["z"][-1])
+    dist = res["geo"]["dist"]
+    fig = go.Figure()
+    if view == "tl":
+        tl = g["tl"]
+        fig.add_trace(go.Heatmap(
+            x=rk, y=g["z"], z=tl, zmin=50, zmax=120, colorscale="Turbo", reversescale=True,
+            zsmooth="best",
+            colorbar=dict(title=dict(text="TL (dB)", side="right"), thickness=10, len=0.8, outlinewidth=0),
+            hovertemplate="%{x:.2f} km · %{y:.0f} m<br>TL = %{z:.1f} dB<extra></extra>"))
+    else:
+        fig.add_shape(type="rect", x0=0, x1=rk[-1], y0=0, y1=zmax, fillcolor=C["water"], line_width=0,
+                      layer="below")
+    # Éventail de rayons (fins)
+    xs, ys = [], []
+    for r, z, th, b in res["rays"]:
+        xs += list(r / 1000) + [None]
+        ys += list(z) + [None]
+    fig.add_trace(go.Scattergl(x=xs, y=ys, mode="lines", hoverinfo="skip", showlegend=False,
+                               line=dict(color="rgba(255,255,255,0.22)" if view == "tl"
+                                         else "rgba(125,211,252,0.35)", width=0.7)))
+    # Trajets propres vers le sous-marin
+    for i, ge in enumerate(res["eigen"][:6]):
+        pr, pz = ge["path"]
+        fig.add_trace(go.Scatter(
+            x=pr / 1000, y=pz, mode="lines", line=dict(color=EIGEN_COLORS[i % 8], width=2.4),
+            name=f"{_path_label(ge)} · TL {-10 * np.log10(ge['I']):.0f} dB",
+            hovertemplate=f"{_path_label(ge)}<br>départ {ge['theta0']:+.1f}°<br>"
+                          f"TL {-10 * np.log10(ge['I']):.1f} dB · {ge['tau']:.3f} s<extra></extra>"))
+    # Fond
+    fig.add_trace(go.Scatter(
+        x=np.concatenate([r_b / 1000, [r_b[-1] / 1000, 0]]), y=np.concatenate([z_b, [zmax * 1.3, zmax * 1.3]]),
+        fill="toself", fillcolor=C["sediment"], line=dict(color="#a8835a", width=1.5), hoverinfo="skip",
+        showlegend=False))
+    fig.add_trace(go.Scatter(
+        x=[0], y=[FRIGATE.immersion_sonar], mode="markers", showlegend=False,
+        marker=dict(symbol="triangle-down", size=15, color=C["amber"], line=dict(color="#020617", width=1)),
+        hovertemplate="Sonar de coque<extra></extra>"))
+    fig.add_trace(go.Scatter(
+        x=[dist / 1000], y=[sub["depth"]], mode="markers", showlegend=False,
+        marker=dict(symbol="diamond-wide", size=16, color="white", line=dict(color=C["cyan"], width=2)),
+        hovertemplate=f"Sous-marin · TL {res['budget']['TL']:.1f} dB<extra></extra>"))
+    fig.update_layout(
+        title=dict(text=f"Propagation · {res['params']['f0'] / 1000:.1f} kHz · "
+                        f"TL au sous-marin {res['budget']['TL']:.1f} dB", x=0.01, font=dict(size=13)),
+        legend=dict(orientation="h", y=-0.22, x=0, yanchor="top", font=dict(size=11)))
+    fig.update_xaxes(range=[0, rk[-1]], title="Distance depuis la frégate (km)")
+    fig.update_yaxes(range=[zmax, -0.03 * zmax], title="Profondeur (m)")
+    _style(fig, height=440, margin=dict(l=60, r=15, t=36, b=40))
+    fig.update_layout(legend=dict(orientation="h", y=-0.2, x=0, yanchor="top"))
+    return fig
+
+
+def ping_signal_figure(res):
+    """Signal reçu (niveau), zoom sur l'écho, sortie du filtre adapté."""
+    s = res["series"]
+    c_m = 1500.0
+    fig = make_subplots(
+        rows=2, cols=2, specs=[[{"colspan": 2}, None], [{}, {}]], vertical_spacing=0.17,
+        horizontal_spacing=0.08,
+        subplot_titles=("Niveau reçu en fonction du temps (A-scan)",
+                        "Zoom sur l'écho · signal brut", "Zoom · sortie du filtre adapté"))
+    fig.add_trace(go.Scattergl(x=s["t"], y=s["lx"], mode="lines", line=dict(color=C["muted"], width=1),
+                               name="signal brut", hovertemplate="%{x:.3f} s : %{y:.1f} dB<extra></extra>"),
+                  row=1, col=1)
+    fig.add_trace(go.Scattergl(x=s["t"], y=s["ly"], mode="lines", line=dict(color=C["cyan"], width=1.4),
+                               name="filtre adapté", hovertemplate="%{x:.3f} s · %{customdata:.2f} km : "
+                                                                   "%{y:.1f} dB<extra></extra>",
+                               customdata=np.asarray(s["t"]) * c_m / 2000), row=1, col=1)
+    if s["thr"] is not None:
+        fig.add_trace(go.Scattergl(x=s["t"], y=s["thr"], mode="lines", name="seuil CFAR",
+                                   line=dict(color=C["amber"], width=1, dash="dot"), hoverinfo="skip"),
+                      row=1, col=1)
+    for d in res["detections"]:
+        fig.add_trace(go.Scatter(x=[d["t"]], y=[d["level"] + 3], mode="markers", showlegend=False,
+                                 marker=dict(symbol="triangle-down", size=11, color=C["lime"]),
+                                 hovertemplate=f"Détection · {d['r_km']:.2f} km<extra></extra>"), row=1, col=1)
+    # Zooms
+    fig.add_trace(go.Scattergl(x=s["t_re"], y=s["re_z"], mode="lines", showlegend=False,
+                               line=dict(color=C["violet"], width=1),
+                               hovertemplate="%{x:.4f} s<extra></extra>"), row=2, col=1)
+    fig.add_trace(go.Scattergl(x=s["tz"], y=s["lyz"], mode="lines", showlegend=False,
+                               line=dict(color=C["cyan"], width=1.6),
+                               hovertemplate="%{x:.4f} s : %{y:.1f} dB<extra></extra>"), row=2, col=2)
+    if s["thr_z"] is not None:
+        fig.add_trace(go.Scattergl(x=s["tz"], y=s["thr_z"], mode="lines", showlegend=False,
+                                   line=dict(color=C["amber"], width=1, dash="dot"), hoverinfo="skip"),
+                      row=2, col=2)
+    # Arrivées attendues
+    for a in res["arrivals"][:8]:
+        fig.add_vline(x=a["t"], line=dict(color="rgba(163,230,53,0.35)", width=1, dash="dot"), row=2, col=2)
+    top = max(np.max(s["ly"]), np.max(s["lx"])) + 6
+    low = s["floor"] - 3 if res["ideal"] else float(np.percentile(s["ly"], 2)) - 6
+    fig.update_yaxes(range=[low, top], title_text="dB re 1 µPa", row=1, col=1)
+    fig.update_yaxes(title_text="Re{x} (µPa)", row=2, col=1)
+    fig.update_yaxes(range=[low, top], title_text="dB", row=2, col=2)
+    fig.update_xaxes(title_text="Temps depuis l'émission (s)", row=1, col=1)
+    fig.update_xaxes(title_text="Temps (s)", row=2, col=1)
+    fig.update_xaxes(title_text="Temps (s)", row=2, col=2)
+    for a in fig.layout.annotations[:3]:
+        a.font = dict(size=12, color=C["text"])
+    _style(fig, height=560, margin=dict(l=60, r=15, t=40, b=45))
+    fig.update_layout(legend=dict(orientation="h", y=1.07, x=1, xanchor="right"))
+    return fig
+
+
+def ping_budget_figure(res):
+    """Équation du sonar en cascade : SL - TL + TS - TL = EL (et bruit si actif)."""
+    b = res["budget"]
+    x = ["SL<br>niveau source", "− TL<br>aller", "+ TS<br>cible", "− TL<br>retour", "EL<br>écho reçu"]
+    y = [b["SL"], -b["TL"], b["TS"], -b["TL"], 0]
+    fig = go.Figure(go.Waterfall(
+        x=x, y=y, measure=["absolute", "relative", "relative", "relative", "total"],
+        text=[f"{b['SL']:.0f}", f"−{b['TL']:.1f}", f"+{b['TS']:.1f}", f"−{b['TL']:.1f}", f"{b['EL']:.1f}"],
+        textposition="outside", connector=dict(line=dict(color="rgba(148,163,184,0.4)", width=1)),
+        increasing=dict(marker=dict(color=C["lime"])), decreasing=dict(marker=dict(color=C["rose"])),
+        totals=dict(marker=dict(color=C["cyan"])), hoverinfo="skip"))
+    if "NL_B" in b:
+        fig.add_hline(y=b["NL_B"], line=dict(color=C["amber"], dash="dash"),
+                      annotation_text=f"bruit dans la bande (NL+10logB−DI) {b['NL_B']:.1f} dB",
+                      annotation_position="top left", annotation_font=dict(color=C["amber"], size=11))
+    fig.update_layout(title=dict(text="Bilan sonar (dB re 1 µPa)", x=0.01, font=dict(size=13)),
+                      showlegend=False)
+    fig.update_yaxes(range=[0, b["SL"] * 1.12], title="dB")
+    _style(fig, height=400, margin=dict(l=55, r=15, t=36, b=50))
+    return fig
