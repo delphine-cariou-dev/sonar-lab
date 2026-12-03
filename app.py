@@ -480,7 +480,8 @@ def render_ping(key, sub, ship, source, view, tab):
         chips += [html.Span(f"RSB sortie {b['snr_out']:.1f} dB"), html.Span(f"excès de signal {b['SE']:+.1f} dB")]
     else:
         chips += [html.Span("cas idéal : pas de bruit")]
-    banner = html.Div(className="chips-row", children=chips)
+    banner = html.Div([html.Div(className="chips-row", children=chips),
+                       *[html.Div("⚠ " + w, className="warn-line") for w in res.get("warnings", [])]])
 
     if tab == "budget":
         rows = [("Niveau source SL", f"{b['SL']:.0f} dB re 1 µPa @ 1 m"),

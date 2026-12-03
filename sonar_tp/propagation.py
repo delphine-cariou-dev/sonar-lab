@@ -74,6 +74,15 @@ def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
         frac = np.clip(z, 0, nzf - 2) - idx
         return cf[idx] + (cf[idx + 1] - cf[idx]) * frac, gf[idx]
 
+    # Pas d'intégration : assez fin pour la hauteur d'eau (petits fonds = rebonds fréquents),
+    # mais borné pour garder un temps de calcul raisonnable (≤ ~15 000 pas).
+    ds = min(rmax / 1400.0, max(float(z_b.max()) / 25.0, 1.0))
+    ds = max(ds, 2.6 * rmax / 15000.0)
+    nmax = int(2.6 * rmax / ds) + 10
+    # Mémoire : on limite le nombre total de points stockés (~8 millions)
+    if nmax * n_rays > 8e6:
+        n_rays = max(301, int(8e6 / nmax) // 2 * 2 + 1)
+
     # --- conditions initiales -------------------------------------------------
     theta0 = np.linspace(-max_angle, max_angle, n_rays)  # >0 vers le bas
     dtheta = np.radians(theta0[1] - theta0[0])
@@ -90,8 +99,6 @@ def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
     nb = np.zeros(n_rays, dtype=np.int16)
     alive = np.ones(n_rays, dtype=bool)
 
-    ds = rmax / 1400.0
-    nmax = int(2.6 * rmax / ds) + 10
     tmax = 2.6 * rmax / 1450.0
 
     R = np.full((nmax, n_rays), np.nan, dtype=np.float32)
@@ -158,7 +165,7 @@ def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
             E[m] *= bottom_reflection_intensity(thg, cb, sediment)
             nb[m] += 1
 
-        alive &= (r >= 0) & (r <= rmax) & (E > 1e-14) & (tau < tmax)
+        alive &= (r >= 0) & (r <= rmax) & (E > 1e-19) & (tau < tmax)
         R[k] = np.where(alive, r, np.nan)
         Z[k] = np.where(alive, z, np.nan)
         TAU[k] = tau

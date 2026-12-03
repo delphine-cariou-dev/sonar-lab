@@ -435,7 +435,8 @@ def ping_section_figure(res, sub, view="tl"):
     if view == "tl":
         tl = g["tl"]
         fig.add_trace(go.Heatmap(
-            x=rk, y=g["z"], z=tl, zmin=50, zmax=120, colorscale="Turbo", reversescale=True,
+            x=rk, y=g["z"], z=tl, zmin=40, zmax=float(np.clip(res["budget"]["TL"] + 20, 110, 180)),
+            colorscale="Turbo", reversescale=True,
             zsmooth="best",
             colorbar=dict(title=dict(text="TL (dB)", side="right"), thickness=10, len=0.8, outlinewidth=0),
             hovertemplate="%{x:.2f} km · %{y:.0f} m<br>TL = %{z:.1f} dB<extra></extra>"))

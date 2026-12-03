@@ -164,7 +164,17 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     rc = 0.5 * (res.r_edges[1:] + res.r_edges[:-1])
     zc = 0.5 * (res.z_edges[1:] + res.z_edges[:-1])
 
+    warnings = []
+    if dist > 30000:
+        warnings.append(f"Cible à {dist / 1000:.0f} km : bien au-delà de la portée d'un sonar de coque "
+                        f"moyenne fréquence (quelques km à une vingtaine de km).")
+    if np.isfinite(EL) and EL < 50 and not p.bruit:
+        warnings.append("Écho très faible : probablement sous le bruit ambiant réel — cochez « Bruit ambiant ».")
+    if not arrivals:
+        warnings.append("Aucun rayon n'atteint le sous-marin : il est dans une zone d'ombre.")
+
     return dict(
+        warnings=warnings,
         stamp=dict(ship=dict(ship), sub=dict(sub)), params=asdict(p),
         geo=dict(dist=dist, bearing=brg, aspect=aspect_deg),
         section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl),
