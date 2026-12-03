@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Données téléchargées (volumineuses, à régénérer avec scripts/)
+data/*.nc
+data/cache/
+
+# Identifiants
+.env
+.copernicusmarine/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
