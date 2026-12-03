@@ -129,3 +129,31 @@ input[type="radio"] { accent-color: var(--cyan); }
 
 /* Plotly : barre d'outils discrète */
 .modebar { background: transparent !important; }
+
+/* ---------- Étape 2 : frégate ---------- */
+.radio-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--border);
+  border-radius: 10px; overflow: hidden; }
+.radio-seg label { justify-content: center; padding: 8px 6px; cursor: pointer; font-size: 13px;
+  display: flex; align-items: center; transition: background .15s; }
+.radio-seg input[type="radio"] { display: none; }
+.radio-seg label:has(input[value="sub"]:checked) { background: rgba(34,211,238,0.14); color: var(--cyan); }
+.radio-seg label:has(input[value="ship"]:checked) { background: rgba(251,191,36,0.14); color: var(--amber); }
+
+.ship-card { border-color: rgba(251, 191, 36, 0.22); }
+.pos.amber { color: var(--amber); }
+.pos.amber span { background: rgba(251,191,36,0.08); }
+.field.amber { border-color: rgba(251, 191, 36, 0.4); }
+.field.amber:focus { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.15); }
+.ship-card .chip:hover { border-color: var(--amber); color: var(--amber); }
+.spec { margin-top: 12px; }
+
+/* Onglets */
+.tabs { border-bottom: 1px solid var(--border) !important; }
+.tab {
+  background: transparent !important; color: var(--muted) !important; border: none !important;
+  padding: 8px 12px !important; font-size: 12.5px; letter-spacing: 0.06em;
+}
+.tab--sel {
+  background: transparent !important; color: var(--text) !important; border: none !important;
+  border-bottom: 2px solid var(--cyan) !important;
+}

@@ -71,6 +71,7 @@ sonar_tp/
 app.py             interface Dash
 assets/style.css   thème de l’interface
 sonar_tp/submarine.py  dimensions et silhouette du sous-marin
+sonar_tp/ship.py   frégate (sonar de coque), géométrie distance / relèvement / aspect
 scripts/           téléchargement Copernicus + aperçu des données
 docs/TP.md         énoncé du TP, étape par étape
 tests/             tests unitaires
@@ -84,6 +85,7 @@ tests/             tests unitaires
 - [ ] Synthèse du signal reçu (écho, réverbération, bruit)
 - [ ] Filtre adapté, CFAR, bilan sonar
 - [x] Interface Dash : positionnement du sous-marin (carte, immersion, cap, vue de côté, profils)
+- [x] Interface Dash : placement de la frégate (sonar de coque), coupe frégate → sous-marin
 - [ ] Interface Dash : ping et visualisation du signal reçu
 - [x] Script de téléchargement Copernicus (T/S, bathymétrie, Hs) + aperçu
 - [x] Données Copernicus sélectionnables dans l’interface
