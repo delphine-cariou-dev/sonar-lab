@@ -1,8 +1,9 @@
 """
 Sonar Lab — interface Dash.
 
-Étape 1 : positionner un sous-marin sur la carte (clic), régler son immersion
-et son cap, visualiser la vue de côté à l'échelle et les profils T/S/c.
+Étape 1 : placer le sous-marin (immersion, cap).
+Étape 2 : placer la frégate porteuse du sonar de coque (cap), voir la
+géométrie frégate → sous-marin (distance, relèvement, aspect, coupe verticale).
 
     python app.py                     # http://127.0.0.1:8050
     python app.py --port 8060 --debug
@@ -14,14 +15,17 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
+from dash import Dash, Input, Output, State, ctx, dcc, html
 
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
-from sonar_tp.figures import LAYERS, map_figure, profile_figure, side_view_figure
+from sonar_tp.figures import (LAYERS, map_figure, profile_figure, section_figure,
+                              ship_view_figure, side_view_figure)
 from sonar_tp.physics import sound_speed_mackenzie
+from sonar_tp.ship import FRIGATE, aspect_angle, offset, range_bearing
 from sonar_tp.submarine import SUB
 
 ROOT = Path(__file__).resolve().parent
+
 
 # ---------------------------------------------------------------------------
 # Sources d'environnement
@@ -47,17 +51,16 @@ def get_env(key):
 
 
 # ---------------------------------------------------------------------------
-# Calculs liés au sous-marin
+# Calculs
 # ---------------------------------------------------------------------------
 def max_depth_allowed(fond):
     return max(fond - SUB.diametre / 2 - SUB.marge_fond, 0.0)
 
 
-def sub_info(env, sub):
-    fond = env.bathy_at(sub["lat"], sub["lon"])
-    z, T, S = env.profile_at(sub["lat"], sub["lon"])
+def point_info(env, lat, lon, depth=0.0):
+    fond = env.bathy_at(lat, lon)
+    z, T, S = env.profile_at(lat, lon)
     c = sound_speed_mackenzie(T, S, z)
-    d = sub["depth"]
     # Profondeur de couche (sonic layer depth) : maximum de c dans les 400 premiers mètres
     m = z <= min(fond, 400.0)
     k = int(np.argmax(c[m])) if m.any() else 0
@@ -67,11 +70,32 @@ def sub_info(env, sub):
     g = np.gradient(c[mt], z[mt]) if mt.sum() > 2 else np.array([0.0])
     thermo = float(z[mt][int(np.argmin(g))]) if mt.sum() > 2 and g.min() < -0.05 else 0.0
     return dict(
-        fond=fond, sous_quille=fond - d - SUB.diametre / 2,
-        T=float(np.interp(d, z, T)), S=float(np.interp(d, z, S)), c=float(np.interp(d, z, c)),
-        hs=env.hs_at(sub["lat"], sub["lon"]), tp=env.tp_at(sub["lat"], sub["lon"]),
-        sld=sld, thermo=thermo, c_surf=float(c[0]),
+        fond=fond, sous_quille=fond - depth - SUB.diametre / 2,
+        T=float(np.interp(depth, z, T)), S=float(np.interp(depth, z, S)), c=float(np.interp(depth, z, c)),
+        hs=env.hs_at(lat, lon), tp=env.tp_at(lat, lon), sld=sld, thermo=thermo, c_surf=float(c[0]),
     )
+
+
+def sub_info(env, sub):
+    return point_info(env, sub["lat"], sub["lon"], sub["depth"])
+
+
+def geometry(ship, sub):
+    dist, brg = range_bearing(ship["lat"], ship["lon"], sub["lat"], sub["lon"])
+    _, brg_back = range_bearing(sub["lat"], sub["lon"], ship["lat"], ship["lon"])
+    gisement = (brg - ship["heading"] + 180) % 360 - 180   # relatif à l'avant de la frégate
+    return dict(dist=dist, bearing=brg, gisement=gisement,
+                aspect=aspect_angle(sub["heading"], brg_back))
+
+
+def aspect_label(a):
+    if a < 30:
+        return "de face"
+    if a > 150:
+        return "de l'arrière"
+    if 60 <= a <= 120:
+        return "par le travers"
+    return "oblique"
 
 
 def situation(sub, info):
@@ -87,6 +111,16 @@ def situation(sub, info):
     if info["thermo"] > 0 and d > info["thermo"]:
         return f"Sous la thermocline ({info['thermo']:.0f} m)", "good"
     return "Pas de couche (gradient négatif)", "warn"
+
+
+def default_ship(env, sub, dist=12000.0):
+    """Place la frégate à ~12 km du sous-marin, sur un point de mer navigable."""
+    for d in (dist, 8000.0, 5000.0, 20000.0):
+        for b in (90, 0, 180, 270, 45, 135, 225, 315):
+            la, lo = offset(sub["lat"], sub["lon"], d, b)
+            if env.is_sea(la, lo) and env.bathy_at(la, lo) > FRIGATE.fond_mini:
+                return dict(lat=la, lon=lo, heading=float((b + 180) % 360))
+    return dict(lat=sub["lat"], lon=sub["lon"], heading=0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -107,15 +141,17 @@ first_key = next(iter(SOURCES))
 env0 = get_env(first_key)
 lat0, lon0 = env0.default_point()
 SUB0 = dict(lat=lat0, lon=lon0, depth=100.0, heading=270.0)
+SHIP0 = default_ship(env0, SUB0)
 
 app = Dash(__name__, title="Sonar Lab", update_title=None)
 app.layout = html.Div(className="app", children=[
     dcc.Store(id="sub", data=SUB0),
+    dcc.Store(id="ship", data=SHIP0),
     html.Header(className="header", children=[
         html.Div(className="brand", children=[
             html.Div("◉", className="logo"),
             html.Div([html.Div("SONAR LAB", className="brand-title"),
-                      html.Div("Étape 1 · Positionner le sous-marin", className="brand-sub")]),
+                      html.Div("Sonar de coque contre sous-marin · mise en place", className="brand-sub")]),
         ]),
         html.Div(id="badge", className="badge"),
     ]),
@@ -126,8 +162,30 @@ app.layout = html.Div(className="app", children=[
                 dcc.RadioItems(id="source", options=[{"label": v, "value": k} for k, v in SOURCES.items()],
                                value=first_key, className="radio-list"),
             ]),
+            card("Placer sur la carte", [
+                dcc.RadioItems(id="mode", value="sub", className="radio-seg", options=[
+                    {"label": "Sous-marin", "value": "sub"},
+                    {"label": "Frégate", "value": "ship"},
+                ]),
+                html.Div("Choisissez l'objet, puis cliquez sur la carte.", className="hint"),
+                html.Div(id="click-msg", className="msg"),
+            ]),
+            card("Frégate · sonar de coque", [
+                html.Div(id="ship-pos", className="pos amber"),
+                html.Label("Cap (°)", htmlFor="ship-heading", className="field-label"),
+                dcc.Input(id="ship-heading", type="number", value=round(SHIP0["heading"]), min=0, max=359,
+                          step=1, debounce=True, className="field amber"),
+                html.Div(className="chips", children=[
+                    html.Button("Cap sur le sous-marin", id="ship-aim", className="chip"),
+                ]),
+                html.Div(className="spec", children=[
+                    html.Span(f"Longueur {FRIGATE.longueur:.0f} m"),
+                    html.Span(f"Tirant d'eau {FRIGATE.tirant_eau:.1f} m"),
+                    html.Span(f"Antenne à {FRIGATE.immersion_sonar:.0f} m"),
+                    html.Span("Dôme sous l'étrave"),
+                ]),
+            ], className="ship-card"),
             card("Sous-marin", [
-                html.Div(className="hint", children="Cliquez sur la carte pour le positionner."),
                 html.Div(id="pos", className="pos"),
                 html.Label("Immersion de l'axe (m)", htmlFor="depth", className="field-label"),
                 dcc.Input(id="depth", type="number", value=SUB0["depth"], min=0, step=1,
@@ -142,17 +200,16 @@ app.layout = html.Div(className="app", children=[
                 dcc.Input(id="heading", type="number", value=SUB0["heading"], min=0, max=359, step=1,
                           debounce=True, className="field"),
                 html.Div(id="msg", className="msg"),
+                html.Div(className="spec", children=[
+                    html.Span(f"Longueur {SUB.longueur:.0f} m"), html.Span(f"Diamètre {SUB.diametre:.0f} m"),
+                    html.Span(f"Kiosque {SUB.kiosque_haut:.1f} m"),
+                    html.Span(f"Garde au fond {SUB.marge_fond:.0f} m"),
+                ]),
             ]),
             card("Champ affiché", [
                 dcc.RadioItems(id="layer", options=[{"label": v["label"], "value": k} for k, v in LAYERS.items()],
                                value="bathy", className="radio-pills"),
                 html.Div("T, S et célérité sont affichées à l'immersion du sous-marin.", className="hint"),
-            ]),
-            card("Sous-marin standard", [
-                html.Div(className="spec", children=[
-                    html.Span(f"Longueur {SUB.longueur:.0f} m"), html.Span(f"Diamètre {SUB.diametre:.0f} m"),
-                    html.Span(f"Kiosque {SUB.kiosque_haut:.1f} m"), html.Span(f"Garde au fond {SUB.marge_fond:.0f} m"),
-                ]),
             ]),
         ]),
         # ---------------- Zone principale ----------------
@@ -164,9 +221,14 @@ app.layout = html.Div(className="app", children=[
                                                 "modeBarButtonsToRemove": ["select2d", "lasso2d"]}),
                 ]),
                 html.Div(className="panel side", children=[
+                    dcc.Tabs(id="scale-tab", value="sub", className="tabs", children=[
+                        dcc.Tab(label="Sous-marin", value="sub", className="tab", selected_className="tab--sel"),
+                        dcc.Tab(label="Frégate", value="ship", className="tab", selected_className="tab--sel"),
+                    ]),
                     dcc.Graph(id="side", config={"displaylogo": False}),
                 ]),
             ]),
+            html.Div(className="panel", children=[dcc.Graph(id="section", config={"displaylogo": False})]),
             html.Div(className="panel", children=[dcc.Graph(id="profiles", config={"displaylogo": False})]),
         ]),
     ]),
@@ -181,11 +243,11 @@ app.layout = html.Div(className="app", children=[
     Input("map", "clickData"), Input("depth", "value"), Input("heading", "value"), Input("source", "value"),
     Input("p-surf", "n_clicks"), Input("p-peri", "n_clicks"), Input("p-layer", "n_clicks"),
     Input("p-bottom", "n_clicks"),
-    State("sub", "data"),
+    State("sub", "data"), State("mode", "value"),
     prevent_initial_call=True,
 )
-def update_sub(click, depth, heading, source, *_args):
-    sub = dict(_args[-1])
+def update_sub(click, depth, heading, source, n1, n2, n3, n4, sub, mode):
+    sub = dict(sub)
     env = get_env(source)
     trig = ctx.triggered_id
     msg = ""
@@ -193,7 +255,7 @@ def update_sub(click, depth, heading, source, *_args):
     if trig == "source" and not env.is_sea(sub["lat"], sub["lon"]):
         sub["lat"], sub["lon"] = env.default_point()
         msg = "Position hors de la zone : sous-marin replacé."
-    if trig == "map" and click:
+    if trig == "map" and click and mode == "sub":
         p = click["points"][0]
         lat, lon = float(p["y"]), float(p["x"])
         if env.is_sea(lat, lon):
@@ -206,7 +268,7 @@ def update_sub(click, depth, heading, source, *_args):
         sub["depth"] = max(float(depth), 0.0)
 
     fond = env.bathy_at(sub["lat"], sub["lon"])
-    info = sub_info(env, {**sub, "depth": 0.0})
+    info = point_info(env, sub["lat"], sub["lon"])
     presets = {"p-surf": 0.0, "p-peri": SUB.immersion_periscopique,
                "p-layer": (info["sld"] + 40.0) if info["sld"] > 0
                else (info["thermo"] + 30.0 if info["thermo"] > 0 else 80.0),
@@ -223,30 +285,71 @@ def update_sub(click, depth, heading, source, *_args):
 
 
 @app.callback(
-    Output("map", "figure"), Output("side", "figure"), Output("profiles", "figure"),
-    Output("kpis", "children"), Output("pos", "children"), Output("badge", "children"),
-    Input("sub", "data"), Input("layer", "value"), Input("source", "value"),
+    Output("ship", "data"), Output("ship-heading", "value"), Output("click-msg", "children"),
+    Input("map", "clickData"), Input("ship-heading", "value"), Input("source", "value"),
+    Input("ship-aim", "n_clicks"),
+    State("ship", "data"), State("sub", "data"), State("mode", "value"),
+    prevent_initial_call=True,
 )
-def render(sub, layer, source):
+def update_ship(click, heading, source, n_aim, ship, sub, mode):
+    ship = dict(ship)
+    env = get_env(source)
+    trig = ctx.triggered_id
+    msg = ""
+    if trig == "source" and not env.is_sea(ship["lat"], ship["lon"]):
+        ship = default_ship(env, sub)
+    if trig == "map" and click and mode == "ship":
+        p = click["points"][0]
+        lat, lon = float(p["y"]), float(p["x"])
+        if not env.is_sea(lat, lon):
+            msg = "Ce point est à terre."
+        else:
+            if env.bathy_at(lat, lon) < FRIGATE.fond_mini:
+                msg = f"Trop peu d'eau pour la frégate (< {FRIGATE.fond_mini:.0f} m)."
+            else:
+                ship["lat"], ship["lon"] = lat, lon
+    if trig == "ship-heading" and heading is not None:
+        ship["heading"] = float(heading) % 360
+    if trig == "ship-aim":
+        _, brg = range_bearing(ship["lat"], ship["lon"], sub["lat"], sub["lon"])
+        ship["heading"] = round(brg)
+    return ship, round(ship["heading"]), msg
+
+
+@app.callback(
+    Output("map", "figure"), Output("side", "figure"), Output("section", "figure"),
+    Output("profiles", "figure"), Output("kpis", "children"), Output("pos", "children"),
+    Output("ship-pos", "children"), Output("badge", "children"),
+    Input("sub", "data"), Input("ship", "data"), Input("layer", "value"), Input("source", "value"),
+    Input("scale-tab", "value"),
+)
+def render(sub, ship, layer, source, tab):
     env = get_env(source)
     info = sub_info(env, sub)
+    info_ship = point_info(env, ship["lat"], ship["lon"], FRIGATE.immersion_sonar)
+    geo = geometry(ship, sub)
     sit, tone = situation(sub, info)
+
     kpis = [
-        kpi("Immersion", f"{sub['depth']:.0f}", "m"),
-        kpi("Fond", f"{info['fond']:.0f}", "m"),
-        kpi("Sous quille", f"{info['sous_quille']:.0f}", "m", "warn" if info["sous_quille"] < 30 else ""),
-        kpi("Température", f"{info['T']:.2f}", "°C"),
-        kpi("Salinité", f"{info['S']:.2f}", "psu"),
-        kpi("Célérité", f"{info['c']:.1f}", "m/s"),
-        kpi("Houle Hs", f"{info['hs']:.1f}", "m"),
-        kpi("Situation", sit, "", tone),
+        kpi("Distance", f"{geo['dist'] / 1000:.2f}", "km"),
+        kpi("Relèvement", f"{geo['bearing']:.0f}", "°"),
+        kpi("Gisement", f"{geo['gisement']:+.0f}", "°"),
+        kpi("Aspect", f"{geo['aspect']:.0f}", f"° · {aspect_label(geo['aspect'])}"),
+        kpi("Immersion SM", f"{sub['depth']:.0f}", "m"),
+        kpi("Fond SM / frég.", f"{info['fond']:.0f} / {info_ship['fond']:.0f}", "m"),
+        kpi("Houle Hs", f"{info_ship['hs']:.1f}", "m"),
+        kpi("Situation SM", sit, "", tone),
     ]
-    ns = "N" if sub["lat"] >= 0 else "S"
-    ew = "E" if sub["lon"] >= 0 else "W"
-    pos = [html.Span(f"{abs(sub['lat']):.3f}° {ns}"), html.Span(f"{abs(sub['lon']):.3f}° {ew}")]
+
+    def fmt(lat, lon):
+        return [html.Span(f"{abs(lat):.3f}° {'N' if lat >= 0 else 'S'}"),
+                html.Span(f"{abs(lon):.3f}° {'E' if lon >= 0 else 'W'}")]
+
+    side = (ship_view_figure(env, ship, info_ship) if tab == "ship" else side_view_figure(env, sub, info))
     badge = [html.Span("●", className="dot"), env.name]
-    return (map_figure(env, layer, sub), side_view_figure(env, sub, info),
-            profile_figure(env, sub, info), kpis, pos, badge)
+    return (map_figure(env, layer, sub, ship, geo), side, section_figure(env, ship, sub, geo, info_ship),
+            profile_figure(env, sub, info, ship), kpis, fmt(sub["lat"], sub["lon"]),
+            fmt(ship["lat"], ship["lon"]), badge)
 
 
 if __name__ == "__main__":
