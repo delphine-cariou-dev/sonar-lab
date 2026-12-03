@@ -33,9 +33,21 @@ salinité, houle) jusqu'au signal reçu, au filtrage adapté et à la détection
 
 * **Synthétique** (par défaut) : environnement inspiré du Golfe de Gascogne
   (plateau, talus, canyons, panache de la Loire, eau méditerranéenne vers 1000 m), été/hiver.
-* **Copernicus Marine** : `GLOBAL_ANALYSISFORECAST_PHY_001_024` (T, S, bathymétrie)
-  et `GLOBAL_ANALYSISFORECAST_WAV_001_027` (Hs = `VHM0`), via le script
-  `scripts/telecharger_copernicus.py` (compte Copernicus gratuit requis).
+* **Copernicus Marine**, autour de la Bretagne, via `scripts/telecharger_copernicus.py`
+  (compte gratuit requis) :
+  * `IBI_ANALYSISFORECAST_PHY_005_001` (1/36°) : température, salinité, bathymétrie ;
+  * `IBI_ANALYSISFORECAST_WAV_005_005` (1/36°) : Hs (`VHM0`), période pic, direction ;
+  * option `--produit glo` : équivalents globaux à 1/12°.
+
+```bash
+copernicusmarine login                                   # une seule fois
+python scripts/telecharger_copernicus.py --date 2026-11-15             # zone Bretagne
+python scripts/telecharger_copernicus.py --zone iroise --date 2026-08-15
+python scripts/apercu_donnees.py data/bretagne_ibi_20261115.nc        # vérification visuelle
+```
+
+Zones prédéfinies : `bretagne` (−8/−1.8°E, 46/49.5°N), `iroise` (front d'Ouessant),
+`talus` (talus continental et plaine abyssale), ou `--bbox` libre.
 
 ## Installation
 
@@ -57,7 +69,7 @@ sonar_tp/
   simulation.py    orchestration d'un ping                                     (à venir)
   figures.py       figures Plotly                                              (à venir)
 app.py             interface Dash                                              (à venir)
-scripts/           téléchargement Copernicus
+scripts/           téléchargement Copernicus + aperçu des données
 docs/TP.md         énoncé du TP, étape par étape
 tests/             tests unitaires
 ```
@@ -70,7 +82,8 @@ tests/             tests unitaires
 - [ ] Synthèse du signal reçu (écho, réverbération, bruit)
 - [ ] Filtre adapté, CFAR, bilan sonar
 - [ ] Interface Dash
-- [ ] Données Copernicus (T/S + Hs)
+- [x] Script de téléchargement Copernicus (T/S, bathymétrie, Hs) + aperçu
+- [ ] Brancher les données Copernicus dans l’interface
 - [ ] Pour aller plus loin : milieu dépendant de la distance, Doppler, formation de voies
 
 ## Références
