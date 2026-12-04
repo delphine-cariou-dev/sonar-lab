@@ -778,3 +778,69 @@ def compare_figure(ref, cur, label_ref, label_cur, sub_depth):
     _style(fig, height=440, margin=dict(l=60, r=15, t=50, b=45))
     fig.update_layout(legend=dict(orientation="h", y=1.14, x=0, yanchor="bottom"))
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Pertes en fonction de la profondeur, à la distance du sous-marin
+# ---------------------------------------------------------------------------
+def tl_depth_figure(res, sub, ref=None, label_ref="référence"):
+    """Où le son arrive-t-il, à la distance du sous-marin ? TL(z) à r = distance, et c(z) à la source."""
+    g = res["grid"]
+    dist = res["geo"]["dist"]
+    j = int(np.argmin(np.abs(g["r"] - dist)))
+    j0, j1 = max(j - 1, 0), min(j + 2, len(g["r"]))
+    zb_t = float(np.interp(dist, res["section"]["r"], res["section"]["zb"]))
+    zlim = min(zb_t, max(4 * sub["depth"], 600.0))
+    m = g["z"] <= zlim
+    tl = np.nanmean(g["tl"][:, j0:j1], axis=1)
+
+    prof = res["method"]["ray_profile"]
+    zc = prof["z"]
+    cc = sound_speed_mackenzie(prof["T"], prof["S"], zc)
+    mc = zc <= zlim
+    kmin = int(np.argmin(np.where(mc, cc, np.inf)))
+    z_src = res["params"]["z_src"]
+
+    fig = make_subplots(rows=1, cols=2, shared_yaxes=True, column_widths=[0.32, 0.68], horizontal_spacing=0.04,
+                        subplot_titles=("Célérité à la source (m/s)",
+                                        f"Pertes TL à {dist / 1000:.2f} km selon la profondeur"))
+    fig.add_trace(go.Scatter(x=cc[mc], y=zc[mc], mode="lines", line=dict(color=C["cyan"], width=2.2),
+                             hovertemplate="%{y:.0f} m : %{x:.1f} m/s<extra></extra>", showlegend=False),
+                  row=1, col=1)
+    fig.add_trace(go.Scatter(x=[cc[kmin]], y=[zc[kmin]], mode="markers+text", text=[f"  minimum {zc[kmin]:.0f} m"],
+                             textposition="middle right", textfont=dict(size=11, color=C["cyan"]),
+                             marker=dict(size=9, color=C["cyan"]), hoverinfo="skip", showlegend=False),
+                  row=1, col=1)
+    if ref is not None:
+        gr = ref["grid"]
+        jr = int(np.argmin(np.abs(gr["r"] - ref["geo"]["dist"])))
+        tlr = np.nanmean(gr["tl"][:, max(jr - 1, 0):jr + 2], axis=1)
+        mr = gr["z"] <= zlim
+        fig.add_trace(go.Scatter(x=tlr[mr], y=gr["z"][mr], mode="lines", name=label_ref,
+                                 line=dict(color=C["muted"], width=1.8, dash="dash"),
+                                 hovertemplate="%{y:.0f} m : TL %{x:.1f} dB<extra>" + label_ref + "</extra>"),
+                      row=1, col=2)
+    fig.add_trace(go.Scatter(x=tl[m], y=g["z"][m], mode="lines", name="ping courant",
+                             line=dict(color=C["amber"], width=2.4), fill="tozerox",
+                             fillcolor="rgba(251,191,36,0.06)",
+                             hovertemplate="%{y:.0f} m : TL %{x:.1f} dB<extra></extra>"), row=1, col=2)
+    fig.add_trace(go.Scatter(x=[res["budget"]["TL"]], y=[sub["depth"]], mode="markers+text",
+                             text=[f"  sous-marin {sub['depth']:.0f} m"], textposition="middle right",
+                             textfont=dict(size=11, color="white"), showlegend=False,
+                             marker=dict(symbol="diamond-wide", size=16, color="#e11d48",
+                                         line=dict(color="white", width=2)),
+                             hovertemplate="Sous-marin · TL %{x:.1f} dB<extra></extra>"), row=1, col=2)
+    for col in (1, 2):
+        fig.add_hline(y=z_src, line=dict(color=C["amber"], dash="dot", width=1), row=1, col=col)
+        fig.add_hline(y=zc[kmin], line=dict(color=C["cyan"], dash="dot", width=1), row=1, col=col)
+    fig.add_annotation(x=1, xref="x2 domain", y=z_src, yref="y", xanchor="right", yanchor="bottom",
+                       showarrow=False, text=f"émetteur {z_src:.0f} m", font=dict(size=10, color=C["amber"]))
+    lo = float(np.nanmin(tl[m])) - 5 if np.isfinite(tl[m]).any() else 40
+    fig.update_xaxes(range=[lo, lo + 60], title_text="TL (dB) · à gauche = le son arrive bien", row=1, col=2)
+    fig.update_xaxes(title_text="c (m/s)", row=1, col=1)
+    fig.update_yaxes(range=[zlim, 0], title_text="Profondeur (m)", row=1, col=1)
+    for a in fig.layout.annotations[:2]:
+        a.font = dict(size=12, color=C["text"])
+    _style(fig, height=480, margin=dict(l=60, r=15, t=45, b=45))
+    fig.update_layout(legend=dict(orientation="h", y=1.1, x=1, xanchor="right"))
+    return fig

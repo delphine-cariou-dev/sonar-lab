@@ -24,6 +24,7 @@ from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, map_figure, ping_budget_figure,
+                              tl_depth_figure,
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
@@ -393,6 +394,8 @@ app.layout = html.Div(className="app", children=[
                     dcc.Tab(label="Signal reçu", value="signal", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Écran PPI", value="ppi", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Bilan sonar", value="budget", className="tab", selected_className="tab--sel"),
+                    dcc.Tab(label="Pertes selon la profondeur", value="depth", className="tab",
+                            selected_className="tab--sel"),
                     dcc.Tab(label="Trajets", value="paths", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Comparaison", value="compare", className="tab", selected_className="tab--sel"),
                 ]),
@@ -670,6 +673,21 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
                 dcc.Graph(figure=f_proc, config={"displaylogo": False, "scrollZoom": True}),
             ]),
             ppi_explanation(res, d_raw, d_proc),
+        ])
+    elif tab == "depth":
+        ref = PINGS.get(ref_key) if ref_key else None
+        fig_d = tl_depth_figure(res, sub, ref, "référence")
+        body = html.Div(className="row", children=[
+            html.Div(className="grow", children=[dcc.Graph(figure=fig_d, config={"displaylogo": False})]),
+            html.Div(className="side", children=[html.Div(className="hint pad", children=[
+                html.P("À la distance du sous-marin, ce graphique montre où le son arrive selon la profondeur. "
+                       "Plus la courbe est à gauche, plus les pertes sont faibles : la profondeur est « éclairée ». "
+                       "Les bosses vers la droite sont des zones d'ombre, où un sous-marin peut se cacher."),
+                html.P("Les rayons se courbent toujours vers la célérité minimale (pointillés bleus). Autour de "
+                       "ce minimum, ils oscillent comme dans un guide d'onde : à une distance donnée, ils se "
+                       "concentrent à certaines profondeurs et en laissent d'autres vides."),
+                html.P("Si une référence est figée, elle apparaît en pointillés gris."),
+            ])]),
         ])
     elif tab == "compare":
         body = compare_body(PINGS.get(ref_key) if ref_key else None, res, sub)
