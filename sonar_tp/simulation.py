@@ -192,6 +192,16 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
         alpha=float(absorption_francois_garrison(p.f0, np.interp(zs_, z, T), np.interp(zs_, z, S), zs_)),
         fs=fs, n_pulse=len(pulse), ray_profile=dict(z=z, T=T, S=S),
     )
+    # Détections attribuables au sous-marin : celles qui tombent à l'instant d'arrivée d'un de ses
+    # échos (trajet direct OU réfléchi). Un écho passé par le fond arrive plus tard : la distance
+    # apparente c·t/2 est alors plus grande que la vraie distance (erreur de distance).
+    tol = (0.5 * p.Tp if p.pulse == "CW" else 2.0 / max(B_eff, 1.0)) + 0.05
+    strong = [a for a in arr_info if a["level"] > (arr_info[0]["level"] - 30 if arr_info else 0)]
+    target_dets = [d for d in det if any(abs(d["t"] - a["t"]) < tol for a in strong)]
+    detected = bool(target_dets)
+    first_det = min(target_dets, key=lambda d: d["t"]) if target_dets else None
+    range_error = (first_det["r_km"] * 1000 - dist) if first_det else None
+
     warnings = []
     if p.sonar == "coque" and dist > 30000:
         warnings.append(f"Cible à {dist / 1000:.0f} km : bien au-delà de la portée d'un sonar de coque "
@@ -220,6 +230,7 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
                     re_z=np.real(sig_z), t_re=t[mz][:: max(1, int(mz.sum() // 3000))],
                     t_first=t_first, floor=floor, fs=fs),
         detections=det, ideal=not p.bruit,
+        detected=detected, target_detections=target_dets, range_error=range_error,
         # données brutes (gardées côté serveur, pour l'écran PPI)
         raw=dict(x=x.astype(np.complex64), pulse=pulse.astype(np.complex64),
                  y=y.astype(np.complex64), y_sig=y_sig.astype(np.complex64),

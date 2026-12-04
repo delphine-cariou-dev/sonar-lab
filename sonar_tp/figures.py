@@ -455,7 +455,7 @@ def ping_section_figure(res, sub, view="tl", zoom="full"):
             x=rk, y=g["z"], z=g["tl"], colorscale=TL_SCALE, zmin=40, zmax=hi,
             contours=dict(start=40, end=hi, size=5, coloring="heatmap", showlabels=True,
                           labelfont=dict(size=9, color="rgba(226,232,240,0.85)")),
-            line=dict(width=0.6, color="rgba(148,163,184,0.55)"), connectgaps=False,
+            line=dict(width=0.6, color="rgba(148,163,184,0.55)"), connectgaps=False, hoverongaps=False,
             colorbar=dict(title=dict(text="TL (dB)", side="right"), thickness=10, len=0.85,
                           outlinewidth=0, dtick=10),
             hovertemplate="%{x:.2f} km · %{y:.0f} m<br>TL = %{z:.1f} dB<extra></extra>"))

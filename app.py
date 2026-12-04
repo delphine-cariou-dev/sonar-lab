@@ -605,11 +605,10 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
     fig = ping_section_figure(res, sub, view, zoom)
     ideal = res["ideal"]
     det = res["detections"]
-    near = [d for d in det if abs(d["r_km"] - res["geo"]["dist"] / 1000) < 0.6]
     if ideal:
         verdict, tone = ("Écho reçu", "good") if np.isfinite(b["EL"]) else ("Aucun trajet : zone d'ombre", "bad")
     else:
-        verdict, tone = (("Sous-marin détecté", "good") if near else ("Non détecté", "bad"))
+        verdict, tone = (("Sous-marin détecté", "good") if res.get("detected") else ("Non détecté", "bad"))
     prm = res["params"]
     sonar_lbl = (f"Sonar remorqué · {prm['z_src']:.0f} m · {prm['f0'] / 1000:g} kHz"
                  if prm.get("sonar") == "remorque" else f"Sonar de coque · {prm['f0'] / 1000:g} kHz")
@@ -624,6 +623,12 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
                   html.Span([f"excès de signal {b['SE']:+.1f} dB", tip("SE")])]
     else:
         chips += [html.Span("cas idéal : pas de bruit")]
+    if not ideal and res.get("detected") and res.get("range_error") is not None:
+        err = res["range_error"]
+        direct = any(g["ns"] == 0 and g["nb"] == 0 for g in res["eigen"])
+        chips.append(html.Span(
+            f"détecté à {res['target_detections'][0]['r_km']:.2f} km (vrai : {res['geo']['dist'] / 1000:.2f} km, "
+            f"{err:+.0f} m{'' if direct or abs(err) < 100 else ' : écho par le fond'})"))
     banner = html.Div([html.Div(className="chips-row", children=chips),
                        *[html.Div("⚠ " + w, className="warn-line") for w in res.get("warnings", [])]])
 

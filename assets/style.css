@@ -251,3 +251,7 @@ input[type="radio"] { accent-color: var(--cyan); }
 .obj-panel .field-label { margin-top: 10px; }
 .obj-panel .chips { margin-top: 10px; }
 .obj-panel .spec { font-size: 11.5px; opacity: 0.85; }
+
+/* Libellés des cases et boutons radio : toujours lisibles */
+.checks label, .radio-list label { color: var(--text); }
+.radio-list label:has(input:checked) { color: var(--cyan); }
