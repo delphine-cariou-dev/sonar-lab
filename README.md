@@ -93,7 +93,8 @@ tests/             tests unitaires
 - [x] Écran PPI (vue radar) du résultat de ping
 - [x] Script de téléchargement Copernicus (T/S, bathymétrie, Hs) + aperçu
 - [x] Données Copernicus sélectionnables dans l’interface
-- [ ] Pour aller plus loin : milieu dépendant de la distance, Doppler, formation de voies
+- [x] Sonar remorqué à immersion variable (VDS), comparaison avec le sonar de coque
+- [ ] Pour aller plus loin : réverbération, milieu dépendant de la distance, Doppler, formation de voies
 
 ## Références
 

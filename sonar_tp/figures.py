@@ -44,7 +44,7 @@ def _style(fig, height=None, margin=None):
 # ---------------------------------------------------------------------------
 # Carte
 # ---------------------------------------------------------------------------
-def map_figure(env, layer, sub, ship=None, geo=None):
+def map_figure(env, layer, sub, ship=None, geo=None, towed=None):
     lay = LAYERS[layer]
     depth = sub["depth"] if layer in ("T", "S", "c") else 0.0
     Z = env.layer(layer, depth)
@@ -94,6 +94,12 @@ def map_figure(env, layer, sub, ship=None, geo=None):
                 x=[0.5 * (ship["lon"] + sub["lon"])], y=[0.5 * (ship["lat"] + sub["lat"])],
                 mode="text", text=[f"{geo['dist'] / 1000:.1f} km"], textposition="top center",
                 hoverinfo="skip", textfont=dict(size=12, color=C["amber"])))
+        if towed is not None:  # corps remorqué dans le sillage
+            fig.add_trace(go.Scatter(
+                x=[ship["lon"], towed["lon"]], y=[ship["lat"], towed["lat"]], mode="lines+markers",
+                line=dict(color=C["amber"], width=1.5, dash="dot"),
+                marker=dict(size=[0, 9], color=C["amber"], symbol="circle", line=dict(color="#020617", width=1)),
+                hovertemplate=f"Sonar remorqué · {towed['depth']:.0f} m<extra></extra>"))
         fig.add_trace(go.Scatter(
             x=[ship["lon"]], y=[ship["lat"]], mode="markers", hoverinfo="skip",
             marker=dict(size=30, color="rgba(251,191,36,0.15)", line=dict(color=C["amber"], width=1))))
@@ -478,12 +484,19 @@ def ping_section_figure(res, sub, view="tl", zoom="full"):
             name=f"{_path_label(ge)} · TL {-10 * np.log10(ge['I']):.0f} dB",
             hovertemplate=f"{_path_label(ge)}<br>départ {ge['theta0']:+.1f}°<br>"
                           f"TL {-10 * np.log10(ge['I']):.1f} dB · {ge['tau']:.3f} s<extra></extra>"))
-    # Frégate (sonar) et sous-marin
+    # Sonar (coque ou remorqué) et sous-marin
+    z_src = res["params"].get("z_src", FRIGATE.immersion_sonar)
+    towed = res["params"].get("sonar") == "remorque"
+    if towed:
+        fig.add_trace(go.Scatter(x=[0, 0], y=[0, z_src], mode="lines", hoverinfo="skip", showlegend=False,
+                                 line=dict(color=C["amber"], width=1.5, dash="dot")))
     fig.add_trace(go.Scatter(
-        x=[0], y=[FRIGATE.immersion_sonar], mode="markers+text", text=["  sonar"], textposition="middle right",
+        x=[0], y=[z_src], mode="markers+text", textposition="middle right",
+        text=[f"  sonar remorqué · {z_src:.0f} m" if towed else "  sonar de coque"],
         textfont=dict(color=C["amber"], size=11), showlegend=False,
-        marker=dict(symbol="triangle-down", size=15, color=C["amber"], line=dict(color="#020617", width=1.5)),
-        hovertemplate="Sonar de coque<extra></extra>"))
+        marker=dict(symbol="circle" if towed else "triangle-down", size=14 if towed else 15, color=C["amber"],
+                    line=dict(color="#020617", width=1.5)),
+        hovertemplate=(f"Sonar remorqué · {z_src:.0f} m" if towed else "Sonar de coque") + "<extra></extra>"))
     fig.add_trace(go.Scatter(
         x=[dist / 1000], y=[sub["depth"]], mode="markers+text", showlegend=False,
         text=[f"sous-marin · TL {tl_t:.0f} dB"], textposition="top center",

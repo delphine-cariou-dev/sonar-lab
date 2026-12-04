@@ -66,7 +66,9 @@ def ca_cfar(power, n_train=40, n_guard=8, pfa=1e-4):
     alpha = N * (pfa ** (-1.0 / N) - 1.0)
     kernel = np.ones(2 * (n_train + n_guard) + 1)
     kernel[n_train:n_train + 2 * n_guard + 1] = 0.0
-    noise = np.convolve(power, kernel, mode="same") / N
+    # moyenne sur les seules cellules réellement disponibles (bords du signal compris)
+    cnt = np.convolve(np.ones_like(power), kernel, mode="same")
+    noise = np.convolve(power, kernel, mode="same") / np.maximum(cnt, 1.0)
     return alpha * noise
 
 

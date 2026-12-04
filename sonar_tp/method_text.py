@@ -205,8 +205,8 @@ $$
   de la cellule testée (en excluant des cellules de garde) :
   $\text{seuil} = \alpha\cdot\overline{P},\; \alpha = N\left(P_{fa}^{-1/N} - 1\right)$, avec $P_{fa} = 10^{-6}$.
 * **Excès de signal** : $SE = (EL - NL_B) + 10\log(BT) - DT$. Le seuil de détection $DT$ vient de la
-  formule d'**Albersheim** ($P_d$ = 50 %, $P_{fa}$ = $10^{-4}$, cible non fluctuante) :
-  $DT \approx 9{,}4$ dB. Détecté si $SE > 0$.
+  formule d'**Albersheim** ($P_d$ = 50 %, $P_{fa}$ = $10^{-6}$, cible non fluctuante) :
+  $DT \approx 11{,}2$ dB. Détecté si $SE > 0$.
 
 #### Écran PPI : brut et traité
 
@@ -253,6 +253,14 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
+    "sonar": "Sonar de coque : antenne dans un dôme sous l'étrave, ~7 m, moyenne fréquence.\n"
+             "Sonar remorqué à immersion variable : corps émetteur tiré derrière la frégate,\n"
+             "descendu à la profondeur voulue (sous la thermocline), basse fréquence, LFM longue.\n"
+             "Choisir un type charge des réglages génériques (modifiables).",
+    "vds_depth": "Immersion du corps remorqué.\nLe placer sous la thermocline supprime la zone d'ombre\n"
+                 "qui protège un sous-marin profond du sonar de coque.",
+    "tow": "Longueur de remorque : le corps est à cette distance dans le sillage de la frégate.\n"
+           "(Simplification : la caténaire du câble n'est pas modélisée.)",
     "f0": "Fréquence centrale f₀.\nAbsorption α(f) croît vite avec f (Francois-Garrison) :\n"
           "~0,4 dB/km à 7 kHz, ~3 dB/km à 30 kHz.\nLongueur d'onde λ = c / f₀.",
     "sl": "Niveau source SL, en dB re 1 µPa à 1 m, dans l'axe du faisceau.\n"
@@ -275,7 +283,7 @@ TIPS = {
     "TS": "Index de cible : TS = 10 + 15·|sin(aspect)| dB.\n+10 dB par l'avant ou l'arrière, +25 dB par le travers.",
     "EL": "Niveau d'écho reçu (dB re 1 µPa).\nEL = SL − 2·TL + TS (somme de tous les trajets aller × retour).",
     "SNR": "Rapport signal/bruit après filtre adapté :\nRSB = EL − NL_B + 10 log(B·T).",
-    "SE": "Excès de signal : SE = RSB − DT.\nDT ≈ 9,4 dB (Albersheim, Pd 50 %, Pfa 1e-4). Détecté si SE > 0.",
+    "SE": "Excès de signal : SE = RSB − DT.\nDT ≈ 11,2 dB (Albersheim, Pd 50 %, Pfa 1e-6). Détecté si SE > 0.",
     "gisement": "Angle du sous-marin par rapport à l'avant de la frégate\n(négatif à bâbord, positif à tribord).",
     "aspect": "Angle sous lequel la frégate voit le sous-marin :\n0° = de face, 90° = par le travers, 180° = de l'arrière.\nModifie TS.",
     "situation": "Couche de surface : profondeur du maximum de célérité (couche mélangée).\n"

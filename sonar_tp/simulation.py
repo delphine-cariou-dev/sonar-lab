@@ -22,7 +22,7 @@ import numpy as np
 from .physics import (albersheim_snr_db, beam_pattern_power, directivity_index,
                       wenz_noise_db, wind_from_hs)
 from .propagation import trace
-from .ship import FRIGATE, range_bearing
+from .ship import FRIGATE, offset, range_bearing
 from .signals import (ca_cfar, effective_bandwidth, make_pulse, matched_filter,
                       peak_decimate, synthesize, to_db)
 from .submarine import SUB
@@ -42,6 +42,17 @@ class PingParams:
     bruit: bool = False        # bruit ambiant (Wenz)
     sediment: str = "sable"
     n_rays: int = 1201
+    sonar: str = "coque"       # "coque" (sonar de coque) ou "remorque" (sonar remorqué à immersion variable)
+    z_src: float = FRIGATE.immersion_sonar   # m, immersion de l'émetteur
+    tow: float = 0.0           # m, longueur de remorque (corps remorqué derrière la frégate)
+
+
+def sonar_position(ship, tow):
+    """Position horizontale de l'émetteur : sous la frégate, ou à `tow` m dans son sillage."""
+    if tow <= 0:
+        return dict(lat=ship["lat"], lon=ship["lon"])
+    la, lo = offset(ship["lat"], ship["lon"], tow, ship["heading"] + 180.0)
+    return dict(lat=la, lon=lo)
 
 
 def target_strength_sub(aspect_deg):
@@ -64,15 +75,17 @@ def _ray_profile(env, ship, r, zb, lat_s, lon_s):
 
 
 def run_ping(env, ship, sub, p: PingParams, aspect_deg):
-    dist, brg = range_bearing(ship["lat"], ship["lon"], sub["lat"], sub["lon"])
+    src = sonar_position(ship, p.tow)
+    dist, brg = range_bearing(src["lat"], src["lon"], sub["lat"], sub["lon"])
     rmax = max(dist * 1.25, dist + 2000.0, 4000.0)
-    r_b, z_b, lat_s, lon_s = env.section(ship["lat"], ship["lon"], brg, rmax, n=700)
+    r_b, z_b, lat_s, lon_s = env.section(src["lat"], src["lon"], brg, rmax, n=700)
     z_b = np.maximum(z_b, 2.0)
-    z, T, S = _ray_profile(env, ship, r_b, z_b, lat_s, lon_s)
+    z, T, S = _ray_profile(env, src, r_b, z_b, lat_s, lon_s)
 
-    hs = env.hs_at(ship["lat"], ship["lon"])
+    hs = env.hs_at(src["lat"], src["lon"])
     beam = lambda th: beam_pattern_power(th, p.tilt, p.bw_v, floor_db=-25.0)  # noqa: E731
-    res = trace(z, T, S, r_b, z_b, z_src=FRIGATE.immersion_sonar, f_hz=p.f0,
+    z_src = float(min(max(p.z_src, 2.0), max(float(z_b[0]) - 5.0, 2.0)))   # jamais sous le fond
+    res = trace(z, T, S, r_b, z_b, z_src=z_src, f_hz=p.f0,
                 hs=hs if p.houle else 0.0, sediment=p.sediment, rmax=rmax,
                 tilt_deg=p.tilt, beam_fn=beam, n_rays=p.n_rays,
                 target=(dist, sub["depth"]))
@@ -130,7 +143,7 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     if p.bruit and np.isfinite(EL):
         NL_B = NL_spec + 10 * np.log10(B_eff) - DI
         gain = 10 * np.log10(max(B_eff * p.Tp, 1.0))
-        DT = float(albersheim_snr_db(0.5, 1e-4))
+        DT = float(albersheim_snr_db(0.5, 1e-6))   # même Pfa que le seuil CFAR
         snr = dict(NL_B=NL_B, snr_in=EL - NL_B, gain=gain, snr_out=EL - NL_B + gain, DT=DT,
                    SE=EL - NL_B + gain - DT)
         # fenêtres d'entraînement larges (1 s) et garde couvrant l'étalement des trajets multiples,
@@ -169,7 +182,7 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     zc = 0.5 * (res.z_edges[1:] + res.z_edges[:-1])
 
     from .physics import absorption_francois_garrison, sound_speed_mackenzie
-    zs_ = FRIGATE.immersion_sonar
+    zs_ = z_src
     method = dict(
         n_rays=res.n_rays, ds=res.ds, n_steps=res.n_steps, nr=len(res.r_edges) - 1,
         nz=len(res.z_edges) - 1, dr=float(res.r_edges[1] - res.r_edges[0]),
@@ -180,9 +193,14 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
         fs=fs, n_pulse=len(pulse), ray_profile=dict(z=z, T=T, S=S),
     )
     warnings = []
-    if dist > 30000:
+    if p.sonar == "coque" and dist > 30000:
         warnings.append(f"Cible à {dist / 1000:.0f} km : bien au-delà de la portée d'un sonar de coque "
                         f"moyenne fréquence (quelques km à une vingtaine de km).")
+    if p.sonar == "remorque" and dist > 80000:
+        warnings.append(f"Cible à {dist / 1000:.0f} km : au-delà de la portée typique d'un sonar remorqué "
+                        f"basse fréquence (quelques dizaines de km).")
+    if z_src < p.z_src - 1:
+        warnings.append(f"Fond trop proche : émetteur remonté à {z_src:.0f} m.")
     if np.isfinite(EL) and EL < 50 and not p.bruit:
         warnings.append("Écho très faible : probablement sous le bruit ambiant réel — cochez « Bruit ambiant ».")
     if not arrivals:
@@ -191,7 +209,7 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     return dict(
         method=method,
         warnings=warnings,
-        stamp=dict(ship=dict(ship), sub=dict(sub)), params=asdict(p),
+        stamp=dict(ship=dict(ship), sub=dict(sub), source=src), params={**asdict(p), "z_src": z_src},
         geo=dict(dist=dist, bearing=brg, aspect=aspect_deg),
         section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl),
         rays=res.rays_plot, eigen=G, arrivals=arr_info,

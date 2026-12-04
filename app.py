@@ -27,7 +27,7 @@ from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, map_figu
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
-from sonar_tp.simulation import PingParams, run_ping
+from sonar_tp.simulation import PingParams, run_ping, sonar_position
 from sonar_tp.physics import sound_speed_mackenzie
 from sonar_tp.ship import FRIGATE, aspect_angle, offset, range_bearing
 from sonar_tp.submarine import SUB
@@ -270,7 +270,18 @@ app.layout = html.Div(className="app", children=[
                     html.Span("Dôme sous l'étrave"),
                 ]),
             ], className="ship-card"),
-            card("Sonar de coque · émission", [
+            card("Sonar · émission", [
+                html.Label(["Type de sonar", tip("sonar")], className="field-label"),
+                dcc.RadioItems(id="sonar-type", value="coque", className="radio-seg amber-seg", options=[
+                    {"label": "De coque", "value": "coque"}, {"label": "Remorqué (VDS)", "value": "remorque"}]),
+                html.Div(id="vds-params", className="grid2", style={"display": "none"}, children=[
+                    html.Div([html.Label(["Immersion (m)", tip("vds_depth")], className="field-label"),
+                              dcc.Input(id="vds-depth", type="number", value=100, min=5, max=500, step=5,
+                                        debounce=True, className="field amber")]),
+                    html.Div([html.Label(["Remorque (m)", tip("tow")], className="field-label"),
+                              dcc.Input(id="vds-tow", type="number", value=300, min=50, max=1500, step=50,
+                                        debounce=True, className="field amber")]),
+                ]),
                 html.Div(className="grid2", children=[
                     html.Div([html.Label(["Fréquence (kHz)", tip("f0")], className="field-label"),
                               dcc.Input(id="f0", type="number", value=7.0, min=0.5, max=50, step=0.5,
@@ -477,9 +488,10 @@ def update_ship(click, heading, source, n_aim, ship, sub, mode):
     Output("profiles", "figure"), Output("kpis", "children"), Output("pos", "children"),
     Output("ship-pos", "children"), Output("badge", "children"),
     Input("sub", "data"), Input("ship", "data"), Input("layer", "value"), Input("source", "value"),
-    Input("scale-tab", "value"),
+    Input("scale-tab", "value"), Input("sonar-type", "value"), Input("vds-tow", "value"),
+    Input("vds-depth", "value"),
 )
-def render(sub, ship, layer, source, tab):
+def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100):
     env = get_env(source)
     info = sub_info(env, sub)
     info_ship = point_info(env, ship["lat"], ship["lon"], FRIGATE.immersion_sonar)
@@ -503,9 +515,29 @@ def render(sub, ship, layer, source, tab):
 
     side = (ship_view_figure(env, ship, info_ship) if tab == "ship" else side_view_figure(env, sub, info))
     badge = [html.Span("●", className="dot"), env.name]
-    return (map_figure(env, layer, sub, ship, geo), side,
+    towed = None
+    if kind == "remorque":
+        towed = dict(sonar_position(ship, float(tow or 300)), depth=float(vds_depth or 100))
+    return (map_figure(env, layer, sub, ship, geo, towed), side,
             profile_figure(env, sub, info, ship), kpis, fmt(sub["lat"], sub["lon"]),
             fmt(ship["lat"], ship["lon"]), badge)
+
+
+PRESETS = {
+    # f0 (kHz), impulsion, durée (ms), bande (Hz), SL (dB), ouverture verticale (°)
+    "coque": (7.0, "CW", 100, 1000, 225, 15),
+    "remorque": (1.5, "LFM", 1000, 500, 220, 30),
+}
+
+
+@app.callback(
+    Output("f0", "value"), Output("pulse", "value"), Output("tp", "value"), Output("bw", "value"),
+    Output("sl", "value"), Output("bwv", "value"), Output("vds-params", "style"),
+    Input("sonar-type", "value"), prevent_initial_call=True,
+)
+def apply_preset(kind):
+    f0, pulse, tp, bw, sl, bwv = PRESETS[kind]
+    return f0, pulse, tp, bw, sl, bwv, ({} if kind == "remorque" else {"display": "none"})
 
 
 @app.callback(
@@ -514,15 +546,21 @@ def render(sub, ship, layer, source, tab):
     State("f0", "value"), State("sl", "value"), State("pulse", "value"), State("tp", "value"),
     State("bw", "value"), State("tilt", "value"), State("bwv", "value"), State("effects", "value"),
     State("sub", "data"), State("ship", "data"), State("source", "value"),
+    State("sonar-type", "value"), State("vds-depth", "value"), State("vds-tow", "value"),
     prevent_initial_call=True,
 )
-def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source):
+def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
+            kind="coque", vds_depth=100, vds_tow=300):
     env = get_env(source)
     effects = effects or []
+    towed = kind == "remorque"
     p = PingParams(f0=float(f0 or 7) * 1000, SL=float(sl or 225), pulse=pulse,
                    Tp=float(tp or 100) / 1000, B=float(bw or 1000), tilt=float(tilt or 0),
-                   bw_v=float(bwv or 15), houle="houle" in effects, bruit="bruit" in effects)
-    geo = geometry(ship, sub)
+                   bw_v=float(bwv or 15), houle="houle" in effects, bruit="bruit" in effects,
+                   sonar=kind, z_src=float(vds_depth or 100) if towed else FRIGATE.immersion_sonar,
+                   tow=float(vds_tow or 300) if towed else 0.0)
+    src = sonar_position(ship, p.tow)
+    geo = geometry(dict(src, heading=ship["heading"]), sub)
     res = run_ping(env, ship, sub, p, geo["aspect"])
     res["env"] = source
     return store_ping(res), ""
@@ -554,8 +592,12 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
         verdict, tone = ("Écho reçu", "good") if np.isfinite(b["EL"]) else ("Aucun trajet : zone d'ombre", "bad")
     else:
         verdict, tone = (("Sous-marin détecté", "good") if near else ("Non détecté", "bad"))
+    prm = res["params"]
+    sonar_lbl = (f"Sonar remorqué · {prm['z_src']:.0f} m · {prm['f0'] / 1000:g} kHz"
+                 if prm.get("sonar") == "remorque" else f"Sonar de coque · {prm['f0'] / 1000:g} kHz")
     chips = [
         html.Span(verdict, className=f"verdict {tone}"),
+        html.Span(sonar_lbl),
         html.Span([f"TL {b['TL']:.1f} dB", tip("TL")]), html.Span([f"TS {b['TS']:.1f} dB", tip("TS")]),
         html.Span([f"EL {b['EL']:.1f} dB", tip("EL")]),
     ]
@@ -579,7 +621,7 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
             rows += [("Bruit dans la bande NL + 10 log B − DI", f"{b['NL_B']:.1f} dB"),
                      ("RSB en entrée", f"{b['snr_in']:.1f} dB"),
                      ("Gain de traitement 10 log(B·T)", f"{b['gain']:.1f} dB"),
-                     ("Seuil de détection (Pd 50 %, Pfa 1e-4)", f"{b['DT']:.1f} dB"),
+                     ("Seuil de détection (Pd 50 %, Pfa 1e-6)", f"{b['DT']:.1f} dB"),
                      ("Excès de signal SE", f"{b['SE']:+.1f} dB")]
         table = html.Table(className="table", children=[html.Tr([html.Td(a), html.Td(v)]) for a, v in rows])
         body = html.Div(className="row", children=[
@@ -592,7 +634,7 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
             out = {}
             for mode in ("raw", "proc"):
                 data = ppi_data(res, mode=mode)
-                out[mode] = (data, *ppi_image(data, env, ship))
+                out[mode] = (data, *ppi_image(data, env, res["stamp"].get("source", ship)))
             res["ppi2"] = out
         (d_raw, ax_r, img_r, land_r), (d_proc, ax_p, img_p, land_p) = res["ppi2"]["raw"], res["ppi2"]["proc"]
         f_raw = ppi_figure(res, d_raw, env, ship, sub, ax_r, img_r, land_r, height=520, show_det=False,
@@ -629,7 +671,12 @@ def compare_body(ref, cur, sub):
                      html.Li("cliquez sur « 📌 Figer comme référence » (sous le bouton PING) ;"),
                      html.Li("changez d'environnement (ou de réglage) et relancez ▶ PING ;"),
                      html.Li("revenez sur cet onglet : les deux pings sont superposés.")])])])
-    lab_r, lab_c = SOURCES.get(ref.get("env"), "référence"), SOURCES.get(cur.get("env"), "courant")
+    def lab(res):
+        prm = res["params"]
+        son = (f"remorqué {prm['z_src']:.0f} m" if prm.get("sonar") == "remorque" else "coque")
+        return f"{SOURCES.get(res.get('env'), '')} · {son}"
+
+    lab_r, lab_c = lab(ref), lab(cur)
     if lab_r == lab_c:
         lab_r, lab_c = lab_r + " (réf.)", lab_c + " (courant)"
     br, bc = ref["budget"], cur["budget"]
@@ -668,7 +715,8 @@ def set_reference(n_set, n_clear, key):
         return no_update, "Lancez d'abord un ping."
     REF_KEYS.clear()
     REF_KEYS.add(key)  # la référence n'est jamais évincée du cache
-    return key, f"Référence : {SOURCES.get(res.get('env'), '')} · TL {res['budget']['TL']:.1f} dB"
+    son = "remorqué" if res["params"].get("sonar") == "remorque" else "coque"
+    return key, f"Référence : {SOURCES.get(res.get('env'), '')} · sonar {son} · TL {res['budget']['TL']:.1f} dB"
 
 
 def ppi_explanation(res, d_raw, d_proc):
@@ -747,6 +795,9 @@ def render_method(tab, key):
                                                         "(nombre de rayons, pas, taille des cellules) et un zoom autour du sous-marin.")])
     m = res["method"]
     rows = [
+        ("Émetteur", (f"sonar remorqué à {res['params']['z_src']:.0f} m, {res['params']['tow']:.0f} m derrière "
+                      "la frégate" if res["params"].get("sonar") == "remorque"
+                      else f"sonar de coque à {res['params']['z_src']:.0f} m")),
         ("Coupe", f"{m['rmax'] / 1000:.2f} km × {m['zmax']:.0f} m, bathymétrie en {m['n_section']} points"),
         ("Rayons", f"{m['n_rays']} rayons de −85° à +85° (Δθ = {170 / (m['n_rays'] - 1):.2f}°)"),
         ("Intégration", f"RK2, pas Δs = {m['ds']:.1f} m, {m['n_steps']} pas au maximum"),
