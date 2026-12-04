@@ -759,7 +759,8 @@ def ia_body(a):
     info = [f"Sous-marin : {t['sub_snr']:.0f} dB" + (" (dans l'image)" if t["in_image"] else " (au-delà de 8 km)"),
             f"Leurres : {len(t['decoys'])}"
             + (" · " + ", ".join(f"{d['kind']} {d['snr']:.0f} dB" for d in t["decoys"]) if t["decoys"] else ""),
-            "Niveaux : " + ("ramenés à la plage d'entraînement (16-36 dB)" if t["train_levels"] else "physiques du ping")]
+            "Niveaux : " + ("physiques, plafonnés à 36 dB (haut de la plage d'entraînement)" if t["train_levels"]
+                            else "physiques du ping, sans plafond")]
     if t.get("noise_added"):
         info.append("Ping sans bruit : bruit ambiant réel ajouté pour l'analyse (comme à l'entraînement)")
     if a.get("ckpt"):

@@ -70,10 +70,17 @@ def image_from_ping(res, sub, decoys=True, seed=0, train_levels=True):
     noise = scene.noise_mf
 
     def level(p):
-        if not train_levels:
-            return p, (10 * np.log10(sum(q[2] for q in p) / noise) if p else np.nan)
-        p2, _, snr = _attenuate(p, noise, rng, TRAIN_SNR)
-        return p2, snr
+        """Niveau physique du ping, PLAFONNÉ à la plage d'entraînement si demandé.
+
+        (On ne tire pas au hasard comme dans le jeu de données : on garde la hiérarchie réelle
+        des échos ; un écho fort reste au sommet de la plage, un écho faible reste faible.)"""
+        if not p:
+            return p, np.nan
+        snr = 10 * np.log10(sum(q[2] for q in p) / noise)
+        if not train_levels or snr <= TRAIN_SNR[1]:
+            return p, snr
+        f = 10 ** ((TRAIN_SNR[1] - snr) / 10.0)
+        return [(b, r, P * f) for b, r, P in p], TRAIN_SNR[1]
 
     pts, sub_snr = level(_sub_scatterers(scene, rng, 0.0))
     snrs = [sub_snr]

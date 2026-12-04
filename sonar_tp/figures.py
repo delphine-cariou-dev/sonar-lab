@@ -923,12 +923,12 @@ def ia_figure(a):
                         subplot_titles=(("① Écran sonar analysé (frégate au centre, nord en haut)",
                                          "② Grad-CAM : en rouge, ce qui a décidé le réseau") if has_cam
                                         else ("① Écran sonar analysé (frégate au centre, nord en haut)",)))
-    fig.add_trace(go.Heatmap(x=ax, y=ax, z=img, colorscale=SONAR_GREEN, zmin=-3, zmax=30, hoverongaps=False,
+    fig.add_trace(go.Heatmap(x=ax, y=ax, z=img, colorscale=SONAR_GREEN, zmin=-3, zmax=22, hoverongaps=False,
                              colorbar=dict(title=dict(text="dB au-dessus du bruit", side="right"), thickness=10,
                                            len=0.75, x=1.02),
                              hovertemplate="%{z:.0f} dB<extra></extra>"), row=1, col=1)
     if has_cam:
-        fig.add_trace(go.Heatmap(x=ax, y=ax, z=img, colorscale="gray", zmin=-3, zmax=30, showscale=False,
+        fig.add_trace(go.Heatmap(x=ax, y=ax, z=img, colorscale="gray", zmin=-3, zmax=22, showscale=False,
                                  hoverinfo="skip"), row=1, col=2)
         fig.add_trace(go.Heatmap(x=ax, y=ax, z=to_disk(a["cam"]), zmin=0, zmax=1, showscale=False,
                                  hoverongaps=False,
@@ -971,7 +971,7 @@ def train_examples_figure(ex):
     titles = [("avec sous-marin" if e["present"] else "sans sous-marin") + f" · {e['n_false']} leurre(s)" for e in ex]
     fig = make_subplots(rows=1, cols=len(ex), horizontal_spacing=0.02, subplot_titles=titles)
     for i, e in enumerate(ex, start=1):
-        fig.add_trace(go.Heatmap(x=ax, y=ax, z=to_disk(e["db"], 160), colorscale=SONAR_GREEN, zmin=-3, zmax=30,
+        fig.add_trace(go.Heatmap(x=ax, y=ax, z=to_disk(e["db"], 160), colorscale=SONAR_GREEN, zmin=-3, zmax=22,
                                  showscale=False, hoverinfo="skip"), row=1, col=i)
         _disk_frame(fig, 1, i)
         if e["present"] and e["brg_bin"] >= 0:

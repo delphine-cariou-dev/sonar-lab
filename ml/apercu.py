@@ -39,7 +39,7 @@ def draw(X, y, brg_bin, rng_bin, n_false, path, n=16, seed=0):
     t = np.linspace(0, 2 * np.pi, 100)
     for ax, i in zip(np.ravel(axs), idx):
         db = np.asarray(X[i], dtype=float) * (DB_MAX - DB_MIN) + DB_MIN
-        ax.imshow(to_disk(db), origin="lower", extent=[-8, 8, -8, 8], cmap=cmap, vmin=-3, vmax=30)
+        ax.imshow(to_disk(db), origin="lower", extent=[-8, 8, -8, 8], cmap=cmap, vmin=-3, vmax=22)
         for k in (2, 4, 6, 8):
             ax.plot(k * np.sin(t), k * np.cos(t), color="#8dfc5e", lw=0.4, alpha=0.35)
         ax.plot(0, 0, "^", color="#fbbf24", ms=5)
