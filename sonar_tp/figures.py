@@ -709,3 +709,59 @@ def grid_zoom_figure(res, sub):
     _style(fig, height=460, margin=dict(l=60, r=15, t=36, b=40))
     fig.update_layout(legend=dict(orientation="h", y=-0.18, x=0, yanchor="top"))
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Comparaison de deux pings (référence figée / ping courant)
+# ---------------------------------------------------------------------------
+def _tl_at_depth(res, depth):
+    g = res["grid"]
+    k = int(np.argmin(np.abs(g["z"] - depth)))
+    return g["r"] / 1000, g["tl"][k]
+
+
+def compare_figure(ref, cur, label_ref, label_cur, sub_depth):
+    fig = make_subplots(
+        rows=1, cols=3, column_widths=[0.22, 0.39, 0.39], horizontal_spacing=0.07,
+        subplot_titles=("Célérité à la frégate (m/s)",
+                        f"Pertes TL à {sub_depth:.0f} m en fonction de la distance",
+                        "Signal reçu après filtre adapté"))
+    styles = ((ref, label_ref, C["muted"], "dash"), (cur, label_cur, C["cyan"], "solid"))
+    zlim = 0.0
+    for res, lab, col, dash in styles:
+        prof = res["method"]["ray_profile"]
+        z, c = prof["z"], sound_speed_mackenzie(prof["T"], prof["S"], prof["z"])
+        zl = min(float(res["method"]["zmax"]), max(400.0, 3 * sub_depth))
+        zlim = max(zlim, zl)
+        m = z <= zl
+        fig.add_trace(go.Scatter(x=c[m], y=z[m], mode="lines", name=lab, legendgroup=lab,
+                                 line=dict(color=col, width=2.2, dash=dash),
+                                 hovertemplate="%{y:.0f} m : %{x:.1f} m/s<extra>" + lab + "</extra>"),
+                      row=1, col=1)
+        r, tl = _tl_at_depth(res, sub_depth)
+        fig.add_trace(go.Scatter(x=r, y=tl, mode="lines", name=lab, legendgroup=lab, showlegend=False,
+                                 line=dict(color=col, width=2, dash=dash),
+                                 hovertemplate="%{x:.2f} km : TL %{y:.1f} dB<extra>" + lab + "</extra>"),
+                      row=1, col=2)
+        fig.add_trace(go.Scatter(x=[res["geo"]["dist"] / 1000], y=[res["budget"]["TL"]], mode="markers",
+                                 showlegend=False, legendgroup=lab,
+                                 marker=dict(symbol="diamond", size=11, color=col, line=dict(color="white", width=1)),
+                                 hovertemplate="sous-marin : TL %{y:.1f} dB<extra>" + lab + "</extra>"),
+                      row=1, col=2)
+        s = res["series"]
+        rk = np.asarray(s["t"]) * 1500 / 2000
+        fig.add_trace(go.Scattergl(x=rk, y=s["ly"], mode="lines", showlegend=False, legendgroup=lab,
+                                   line=dict(color=col, width=1.4, dash=dash),
+                                   hovertemplate="%{x:.2f} km : %{y:.1f} dB<extra>" + lab + "</extra>"),
+                      row=1, col=3)
+    fig.update_yaxes(range=[zlim, 0], title_text="Profondeur (m)", row=1, col=1)
+    fig.update_yaxes(autorange="reversed", title_text="TL (dB)", row=1, col=2)
+    fig.update_yaxes(title_text="dB re 1 µPa", row=1, col=3)
+    fig.update_xaxes(title_text="c (m/s)", row=1, col=1)
+    fig.update_xaxes(title_text="Distance (km)", row=1, col=2)
+    fig.update_xaxes(title_text="Distance équivalente c·t/2 (km)", row=1, col=3)
+    for a in fig.layout.annotations[:3]:
+        a.font = dict(size=12, color=C["text"])
+    _style(fig, height=440, margin=dict(l=60, r=15, t=50, b=45))
+    fig.update_layout(legend=dict(orientation="h", y=1.14, x=0, yanchor="bottom"))
+    return fig

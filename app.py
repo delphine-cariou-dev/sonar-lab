@@ -23,7 +23,7 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
-from sonar_tp.figures import (LAYERS, grid_zoom_figure, map_figure, ping_budget_figure,
+from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, map_figure, ping_budget_figure,
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
@@ -134,11 +134,17 @@ def default_ship(env, sub, dist=12000.0):
 PINGS: "OrderedDict[str, dict]" = OrderedDict()   # résultats gardés côté serveur
 
 
+REF_KEYS: set = set()
+
+
 def store_ping(res):
     key = uuid.uuid4().hex
     PINGS[key] = res
     while len(PINGS) > 8:
-        PINGS.popitem(last=False)
+        old = next((k for k in PINGS if k not in REF_KEYS), None)
+        if old is None:
+            break
+        PINGS.pop(old)
     return key
 
 
@@ -298,6 +304,11 @@ app.layout = html.Div(className="app", children=[
                 html.Div("Aucun effet coché = cas idéal.", className="hint"),
                 html.Button("▶  PING", id="ping-btn", className="ping-btn"),
                 html.Div(id="ping-msg", className="hint"),
+                html.Div(className="chips", children=[
+                    html.Button("📌 Figer comme référence", id="ref-btn", className="chip"),
+                    html.Button("Effacer", id="ref-clear", className="chip"),
+                ]),
+                html.Div(id="ref-msg", className="hint"),
             ], className="ship-card"),
             card("Sous-marin", [
                 html.Div(id="pos", className="pos"),
@@ -343,6 +354,7 @@ app.layout = html.Div(className="app", children=[
                 ]),
             ]),
             dcc.Store(id="ping"),
+            dcc.Store(id="ref"),
             html.Div(className="panel", children=[
                 html.Div(className="panel-head", children=[
                     html.Div(id="ping-banner", className="banner"),
@@ -362,6 +374,7 @@ app.layout = html.Div(className="app", children=[
                     dcc.Tab(label="Écran PPI", value="ppi", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Bilan sonar", value="budget", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Trajets", value="paths", className="tab", selected_className="tab--sel"),
+                    dcc.Tab(label="Comparaison", value="compare", className="tab", selected_className="tab--sel"),
                 ]),
                 html.Div(id="res-body"),
             ]),
@@ -520,8 +533,9 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source):
     Output("results", "style"),
     Input("ping", "data"), Input("sub", "data"), Input("ship", "data"), Input("source", "value"),
     Input("section-view", "value"), Input("res-tab", "value"), Input("section-zoom", "value"),
+    Input("ref", "data"),
 )
-def render_ping(key, sub, ship, source, view, tab, zoom="full"):
+def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
     env = get_env(source)
     res = PINGS.get(key) if key else None
     if res is None or res.get("env") != source or not same_geometry(res, ship, sub):
@@ -592,6 +606,8 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full"):
             ]),
             ppi_explanation(res, d_raw, d_proc),
         ])
+    elif tab == "compare":
+        body = compare_body(PINGS.get(ref_key) if ref_key else None, res, sub)
     elif tab == "paths":
         head = html.Tr([html.Th("Arrivée (s)"), html.Th("Niveau (dB)"), html.Th("Aller"), html.Th("Retour")])
         trs = [html.Tr([html.Td(f"{a['t']:.4f}"), html.Td(f"{a['level']:.1f}"),
@@ -603,6 +619,56 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full"):
     else:
         body = dcc.Graph(figure=ping_signal_figure(res), config={"displaylogo": False})
     return fig, banner, body, {}
+
+
+def compare_body(ref, cur, sub):
+    if ref is None:
+        return html.Div(className="paths", children=[html.Div(className="hint", children=[
+            "Pas encore de référence. Pour comparer deux situations (par exemple novembre et août) :",
+            html.Ol([html.Li("lancez un ping dans la première situation ;"),
+                     html.Li("cliquez sur « 📌 Figer comme référence » (sous le bouton PING) ;"),
+                     html.Li("changez d'environnement (ou de réglage) et relancez ▶ PING ;"),
+                     html.Li("revenez sur cet onglet : les deux pings sont superposés.")])])])
+    lab_r, lab_c = SOURCES.get(ref.get("env"), "référence"), SOURCES.get(cur.get("env"), "courant")
+    if lab_r == lab_c:
+        lab_r, lab_c = lab_r + " (réf.)", lab_c + " (courant)"
+    br, bc = ref["budget"], cur["budget"]
+    rows = [("Pertes TL aller (dB)", br["TL"], bc["TL"]), ("Index de cible TS (dB)", br["TS"], bc["TS"]),
+            ("Niveau d'écho EL (dB)", br["EL"], bc["EL"])]
+    if "SE" in br and "SE" in bc:
+        rows += [("Bruit dans la bande (dB)", br["NL_B"], bc["NL_B"]), ("Excès de signal SE (dB)", br["SE"], bc["SE"])]
+    rows.append(("Célérité à la source (m/s)", ref["method"]["c_src"], cur["method"]["c_src"]))
+
+    def fmt(v):
+        return "—" if v is None or not np.isfinite(v) else f"{v:.1f}"
+
+    head = html.Tr([html.Th(""), html.Th(lab_r), html.Th(lab_c), html.Th("Écart")])
+    trs = [html.Tr([html.Td(a), html.Td(fmt(x)), html.Td(fmt(y)),
+                    html.Td(f"{y - x:+.1f}" if np.isfinite(x) and np.isfinite(y) else "—")]) for a, x, y in rows]
+    same = (abs(ref["geo"]["dist"] - cur["geo"]["dist"]) < 1 and
+            abs(ref["stamp"]["sub"]["depth"] - cur["stamp"]["sub"]["depth"]) < 0.1)
+    warn = [] if same else [html.Div("⚠ La géométrie (distance ou immersion) diffère entre les deux pings : "
+                                     "l'écart ne vient pas seulement de l'environnement.", className="warn-line")]
+    return html.Div(children=[
+        dcc.Graph(figure=compare_figure(ref, cur, lab_r, lab_c, sub["depth"]), config={"displaylogo": False}),
+        html.Div(className="paths", children=[html.Table(className="table", children=[head, *trs]), *warn]),
+    ])
+
+
+@app.callback(
+    Output("ref", "data"), Output("ref-msg", "children"),
+    Input("ref-btn", "n_clicks"), Input("ref-clear", "n_clicks"), State("ping", "data"),
+    prevent_initial_call=True,
+)
+def set_reference(n_set, n_clear, key):
+    if ctx.triggered_id == "ref-clear":
+        return None, ""
+    res = PINGS.get(key) if key else None
+    if res is None:
+        return no_update, "Lancez d'abord un ping."
+    REF_KEYS.clear()
+    REF_KEYS.add(key)  # la référence n'est jamais évincée du cache
+    return key, f"Référence : {SOURCES.get(res.get('env'), '')} · TL {res['budget']['TL']:.1f} dB"
 
 
 def ppi_explanation(res, d_raw, d_proc):
