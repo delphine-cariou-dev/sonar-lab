@@ -260,8 +260,8 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
-    "ia": "Chaîne à deux étages. ① CFAR : sur l'écran complet, les échos à plus de 12 dB\n"
-          "au-dessus du bruit deviennent des candidats (6 au plus). ② CNN : une vignette haute\n"
+    "ia": "Chaîne à deux étages. ① CFAR : sur l'écran complet, les échos au-dessus d'un seuil\n"
+          "réglé pour Pfa = 1e-5 par case deviennent des candidats (6 au plus). ② CNN : une vignette haute\n"
           "résolution (32 faisceaux de 1° × 64 cases de 4 m) de chaque candidat est classée en\n"
           "bruit / sous-marin / épave / banc. Objets aux niveaux physiques du ping (plafond 55 dB).\n"
           "Modèle : ml/train_patches.py (données : ml/generate_patches.py).",

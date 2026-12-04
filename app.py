@@ -778,7 +778,7 @@ def ia_body(a):
                              html.Td(f"{c['probs'][IA_SUB]:.2f}" if "probs" in c else "—"),
                              html.Td(IA_CLASSES[c["truth"]] + ("" if ok is None else (" ✓" if ok else " ✗")))]))
     table = html.Table(className="table", children=[head, *rows]) if cands else html.Div(
-        "L'étage 1 n'a trouvé aucun écho à plus de 12 dB.", className="hint")
+        f"L'étage 1 n'a trouvé aucun écho au-dessus du seuil CFAR ({a['sig'].get('det_db', 0):.1f} dB).", className="hint")
     return html.Div(children=[
         html.Div(className="ia-cards", children=cards),
         html.Div(className="hint pad", children=[

@@ -2,7 +2,8 @@
 Inférence v2 sur le ping courant : chaîne à DEUX ÉTAGES, comme un vrai sonar.
 
   Étage 1 — détection (CFAR) : sur l'écran complet (128 faisceaux × 128 cases de
-    62,5 m, 0-8 km), on garde les maxima locaux à plus de 12 dB au-dessus du bruit,
+    62,5 m, 0-8 km), on garde les maxima locaux au-dessus d'un seuil réglé pour
+    une probabilité de fausse alarme de 1e-5 par case (environ 0,2 fausse alarme par écran),
     avec suppression des non-maxima (un seul candidat par objet), 6 au plus.
     Question posée : « y a-t-il un écho ici ? »
   Étage 2 — classification (CNN) : pour chaque candidat, vignette haute résolution
@@ -30,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 C = 1500.0
 N_B, N_R = 128, 128
 R_MIN_SCREEN = 8000.0      # portée minimale de l'écran ; étendue pour inclure le sous-marin
-DET_DB = 12.0               # seuil de l'étage 1 (dB au-dessus du bruit moyen)
+PFA_CELL = 1e-5            # Pfa par case de l'écran grossier (16 384 cases -> ~0,2 fausse alarme par écran)
 MAX_CAND = 6
 SNR_CAP = 55.0              # haut de la plage d'entraînement
 ASSOC_M, ASSOC_DEG = 200.0, 6.0
@@ -108,11 +109,16 @@ def build_scene(res, decoys=True, seed=0):
 
 
 def stage1(objects, sig, rng):
-    """Écran complet grossier + candidats (maxima locaux > DET_DB, suppression des non-maxima)."""
+    """Écran complet grossier + candidats (maxima locaux au-dessus du seuil CFAR, suppression des non-maxima)."""
     beams = (np.arange(N_B) + 0.5) * 360.0 / N_B
     r_edges = np.linspace(0.0, sig["R"], N_R + 1)
     pts = [q for o in objects for q in o["pts"]]
     db = render(pts, beams, r_edges, sig["hw"], sig["bw_h"], sig["fs"], rng)
+    # Seuil CFAR. Chaque case grossière contient k échantillons de bruit (sortie du filtre adapté) :
+    # on y garde le plus fort. P(max des k > T·σ²) = 1 - (1 - e^-T)^k ≈ k·e^-T  =>  T = ln(k / Pfa).
+    # L'écran est affiché en dB au-dessus du niveau MOYEN de ce maximum (σ²·H_k) : on convertit.
+    k = max(1, int(round(2.0 * (r_edges[1] - r_edges[0]) / C * sig["fs"])))
+    det_db = 10 * np.log10(np.log(k / PFA_CELL) / np.sum(1.0 / np.arange(1, k + 1)))
     d = db.copy()
     d[:, :max(2, int(300.0 / (r_edges[1] - r_edges[0])))] = -99    # zone aveugle (émission)
     cands = []
@@ -121,11 +127,12 @@ def stage1(objects, sig, rng):
     while len(cands) < MAX_CAND:
         k = int(np.argmax(d))
         ib, ir = divmod(k, N_R)
-        if d[ib, ir] < DET_DB:
+        if d[ib, ir] < det_db:
             break
         cands.append(dict(brg=float(beams[ib]), r=float((r_edges[ir] + r_edges[ir + 1]) / 2), db=float(d[ib, ir])))
         rows = [(ib + j) % N_B for j in range(-nb, nb + 1)]
         d[np.ix_(rows, np.arange(max(ir - nr, 0), min(ir + nr + 1, N_R)))] = -99
+    sig["det_db"] = float(det_db)
     return db, cands
 
 

@@ -1048,7 +1048,7 @@ def ia2_screen_figure(a):
     fig.update_xaxes(range=[-lim, lim], visible=False)
     fig.update_yaxes(range=[-lim, lim], visible=False, scaleanchor="x", scaleratio=1)
     _style(fig, height=470, margin=dict(l=5, r=5, t=34, b=5))
-    fig.update_layout(title=dict(text=f"① Étage 1 · CFAR : échos à plus de 12 dB (écran 0-{R / 1000:.0f} km)",
+    fig.update_layout(title=dict(text=f"① Étage 1 · CFAR : échos au-dessus de {a['sig'].get('det_db', 0):.1f} dB, Pfa 1e-5 par case (écran 0-{R / 1000:.0f} km)",
                                  font=dict(size=12, color=C["text"]), x=0.02))
     return fig
 
