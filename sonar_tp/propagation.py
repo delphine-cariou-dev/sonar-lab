@@ -36,6 +36,8 @@ class RayResult:
     target_I: float
     n_rays: int
     ds: float
+    target_window: tuple = (0.0, 0.0)   # demi-largeurs (wr, wz) de la fenêtre autour de la cible
+    n_steps: int = 0
 
 
 def _fine_profile(z_prof, c_prof, zmax, dz=1.0):
@@ -208,6 +210,7 @@ def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
 
     # --- trajets vers la cible ------------------------------------------------------
     groups, I_t = [], 1e-16
+    wr = wz = 0.0
     if target is not None:
         rt, zt = target
         wr, wz = max(2 * drr, 60.0), max(2 * dzz, 8.0)
@@ -243,4 +246,5 @@ def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
         r_edges=r_edges, z_edges=z_edges, intensity=I, travel_time=T_grid, tl=tl,
         rays_plot=rays_plot, bottom_hits=cat(bh), surface_hits=cat(sh),
         target_groups=groups, target_I=float(I_t), n_rays=n_rays, ds=ds,
+        target_window=(float(wr), float(wz)), n_steps=int(k_last + 1),
     )

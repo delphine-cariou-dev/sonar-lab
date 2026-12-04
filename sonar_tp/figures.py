@@ -635,3 +635,63 @@ def ppi_figure(res, data, env, ship, sub, ax_km, img, land):
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False)
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Zoom pédagogique sur la grille de calcul autour du sous-marin
+# ---------------------------------------------------------------------------
+def grid_zoom_figure(res, sub):
+    g, m = res["grid"], res["method"]
+    dr, dz = m["dr"], m["dz"]
+    rt, zt = res["geo"]["dist"], sub["depth"]
+    hw_r = max(7 * dr, 2.5 * m["wr"])
+    hw_z = max(7 * dz, 2.5 * m["wz"])
+    r0, r1 = rt - hw_r, rt + hw_r
+    z0, z1 = max(zt - hw_z, 0.0), zt + hw_z
+    ir = (g["r"] >= r0 - dr) & (g["r"] <= r1 + dr)
+    iz = (g["z"] >= z0 - dz) & (g["z"] <= z1 + dz)
+
+    fig = go.Figure()
+    fig.add_trace(go.Heatmap(
+        x=g["r"][ir], y=g["z"][iz], z=g["tl"][np.ix_(iz, ir)], colorscale="Turbo", reversescale=True,
+        zsmooth=False, colorbar=dict(title=dict(text="TL (dB)", side="right"), thickness=10, len=0.8),
+        hovertemplate="cellule centrée en r = %{x:.0f} m, z = %{y:.0f} m<br>TL = %{z:.1f} dB<extra></extra>"))
+    # Lignes de la grille
+    re_ = np.arange(np.floor(r0 / dr) * dr, r1 + dr, dr)
+    ze_ = np.arange(np.floor(z0 / dz) * dz, z1 + dz, dz)
+    gx, gy = [], []
+    for x in re_:
+        gx += [x, x, None]; gy += [z0, z1, None]
+    for y in ze_:
+        gx += [r0, r1, None]; gy += [y, y, None]
+    fig.add_trace(go.Scatter(x=gx, y=gy, mode="lines", hoverinfo="skip",
+                             line=dict(color="rgba(255,255,255,0.35)", width=0.6)))
+    # Rayons de l'éventail et trajets propres
+    for r, z, *_ in res["rays"]:
+        fig.add_trace(go.Scatter(x=r, y=z, mode="lines", hoverinfo="skip",
+                                 line=dict(color="rgba(255,255,255,0.55)", width=0.8)))
+    for i, ge in enumerate(res["eigen"][:6]):
+        pr, pz = ge["path"]
+        fig.add_trace(go.Scatter(x=pr, y=pz, mode="lines+markers", marker=dict(size=4),
+                                 line=dict(color=EIGEN_COLORS[i % 8], width=2.2),
+                                 name=_path_label(ge), hoverinfo="skip"))
+    # Fenêtre de collecte autour de la cible
+    fig.add_shape(type="rect", x0=rt - m["wr"], x1=rt + m["wr"], y0=zt - m["wz"], y1=zt + m["wz"],
+                  line=dict(color="white", width=2, dash="dash"))
+    fig.add_annotation(x=rt + m["wr"], y=zt - m["wz"], xanchor="left", yanchor="bottom", showarrow=False,
+                       text=f"fenêtre cible ±{m['wr']:.0f} m × ±{m['wz']:.0f} m",
+                       font=dict(color="white", size=11))
+    fig.add_trace(go.Scatter(x=[rt], y=[zt], mode="markers", hoverinfo="skip",
+                             marker=dict(symbol="diamond-wide", size=16, color="white",
+                                         line=dict(color=C["cyan"], width=2))))
+    fig.update_layout(showlegend=True, legend=dict(orientation="h", y=-0.18, x=0, yanchor="top"),
+                      title=dict(text=f"Zoom sur la grille autour du sous-marin · cellules "
+                                      f"{dr:.0f} m × {dz:.1f} m", x=0.01, font=dict(size=13)))
+    for tr in fig.data:
+        if tr.name is None:
+            tr.showlegend = False
+    fig.update_xaxes(range=[r0, r1], title="Distance depuis la frégate (m)")
+    fig.update_yaxes(range=[z1, z0], title="Profondeur (m)")
+    _style(fig, height=460, margin=dict(l=60, r=15, t=36, b=40))
+    fig.update_layout(legend=dict(orientation="h", y=-0.18, x=0, yanchor="top"))
+    return fig

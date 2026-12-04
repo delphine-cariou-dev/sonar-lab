@@ -68,6 +68,7 @@ sonar_tp/
   signals.py       impulsions, synthèse du signal reçu, filtre adapté, CFAR
   simulation.py    orchestration d’un ping (frégate -> sous-marin)
   display.py       écran PPI (vue « radar » du sonar)
+  method_text.py   explications et équations affichées dans l’interface
   figures.py       figures Plotly
 app.py             interface Dash
 assets/style.css   thème de l’interface

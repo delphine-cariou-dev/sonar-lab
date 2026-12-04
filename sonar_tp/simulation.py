@@ -166,6 +166,17 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     rc = 0.5 * (res.r_edges[1:] + res.r_edges[:-1])
     zc = 0.5 * (res.z_edges[1:] + res.z_edges[:-1])
 
+    from .physics import absorption_francois_garrison, sound_speed_mackenzie
+    zs_ = FRIGATE.immersion_sonar
+    method = dict(
+        n_rays=res.n_rays, ds=res.ds, n_steps=res.n_steps, nr=len(res.r_edges) - 1,
+        nz=len(res.z_edges) - 1, dr=float(res.r_edges[1] - res.r_edges[0]),
+        dz=float(res.z_edges[1] - res.z_edges[0]), rmax=float(rmax), zmax=float(res.z_edges[-1]),
+        wr=res.target_window[0], wz=res.target_window[1], n_section=len(r_b),
+        c_src=float(sound_speed_mackenzie(np.interp(zs_, z, T), np.interp(zs_, z, S), zs_)),
+        alpha=float(absorption_francois_garrison(p.f0, np.interp(zs_, z, T), np.interp(zs_, z, S), zs_)),
+        fs=fs, n_pulse=len(pulse), ray_profile=dict(z=z, T=T, S=S),
+    )
     warnings = []
     if dist > 30000:
         warnings.append(f"Cible à {dist / 1000:.0f} km : bien au-delà de la portée d'un sonar de coque "
@@ -176,6 +187,7 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
         warnings.append("Aucun rayon n'atteint le sous-marin : il est dans une zone d'ombre.")
 
     return dict(
+        method=method,
         warnings=warnings,
         stamp=dict(ship=dict(ship), sub=dict(sub)), params=asdict(p),
         geo=dict(dist=dist, bearing=brg, aspect=aspect_deg),

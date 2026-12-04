@@ -22,7 +22,9 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
-from sonar_tp.figures import (LAYERS, map_figure, ping_budget_figure, ping_section_figure, ppi_figure,
+from sonar_tp.method_text import SECTIONS, TIPS
+from sonar_tp.figures import (LAYERS, grid_zoom_figure, map_figure, ping_budget_figure,
+                              ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
 from sonar_tp.simulation import PingParams, run_ping
@@ -153,9 +155,14 @@ def card(title, children, className=""):
     return html.Div(className=f"card {className}", children=[html.Div(title, className="card-title"), *children])
 
 
-def kpi(label, value, unit="", tone=""):
+def tip(key):
+    """Petite pastille « i » : l'équation ou l'explication apparaît au survol."""
+    return html.Span("i", className="tip", **{"data-tip": TIPS[key]})
+
+
+def kpi(label, value, unit="", tone="", tip_key=None):
     return html.Div(className=f"kpi {tone}", children=[
-        html.Div(label, className="kpi-label"),
+        html.Div([label, tip(tip_key)] if tip_key else label, className="kpi-label"),
         html.Div([html.Span(value, className="kpi-value"), html.Span(unit, className="kpi-unit")]),
     ])
 
@@ -210,34 +217,34 @@ app.layout = html.Div(className="app", children=[
             ], className="ship-card"),
             card("Sonar de coque · émission", [
                 html.Div(className="grid2", children=[
-                    html.Div([html.Label("Fréquence (kHz)", className="field-label"),
+                    html.Div([html.Label(["Fréquence (kHz)", tip("f0")], className="field-label"),
                               dcc.Input(id="f0", type="number", value=7.0, min=0.5, max=50, step=0.5,
                                         debounce=True, className="field amber")]),
-                    html.Div([html.Label("Niveau SL (dB)", className="field-label"),
+                    html.Div([html.Label(["Niveau SL (dB)", tip("sl")], className="field-label"),
                               dcc.Input(id="sl", type="number", value=225, min=180, max=240, step=1,
                                         debounce=True, className="field amber")]),
                 ]),
-                html.Label("Impulsion", className="field-label"),
+                html.Label(["Impulsion", tip("pulse")], className="field-label"),
                 dcc.RadioItems(id="pulse", value="CW", className="radio-seg amber-seg", options=[
                     {"label": "CW (fréquence pure)", "value": "CW"}, {"label": "LFM (chirp)", "value": "LFM"}]),
                 html.Div(className="grid2", children=[
-                    html.Div([html.Label("Durée (ms)", className="field-label"),
+                    html.Div([html.Label(["Durée (ms)", tip("tp")], className="field-label"),
                               dcc.Input(id="tp", type="number", value=100, min=5, max=2000, step=5,
                                         debounce=True, className="field amber")]),
-                    html.Div([html.Label("Bande LFM (Hz)", className="field-label"),
+                    html.Div([html.Label(["Bande LFM (Hz)", tip("bw")], className="field-label"),
                               dcc.Input(id="bw", type="number", value=1000, min=50, max=5000, step=50,
                                         debounce=True, className="field amber")]),
-                    html.Div([html.Label("Site (°, + bas)", className="field-label"),
+                    html.Div([html.Label(["Site (°, + bas)", tip("tilt")], className="field-label"),
                               dcc.Input(id="tilt", type="number", value=0, min=-30, max=60, step=1,
                                         debounce=True, className="field amber")]),
-                    html.Div([html.Label("Ouverture vert. (°)", className="field-label"),
+                    html.Div([html.Label(["Ouverture vert. (°)", tip("bwv")], className="field-label"),
                               dcc.Input(id="bwv", type="number", value=15, min=3, max=90, step=1,
                                         debounce=True, className="field amber")]),
                 ]),
                 html.Label("Effets pris en compte", className="field-label"),
                 dcc.Checklist(id="effects", value=[], className="checks", options=[
-                    {"label": "Houle (surface rugueuse, Hs local)", "value": "houle"},
-                    {"label": "Bruit ambiant (vent, trafic)", "value": "bruit"},
+                    {"label": html.Span(["Houle (surface rugueuse, Hs local)", tip("houle")]), "value": "houle"},
+                    {"label": html.Span(["Bruit ambiant (vent, trafic)", tip("bruit")]), "value": "bruit"},
                 ]),
                 html.Div("Aucun effet coché = cas idéal.", className="hint"),
                 html.Button("▶  PING", id="ping-btn", className="ping-btn"),
@@ -290,8 +297,9 @@ app.layout = html.Div(className="app", children=[
             html.Div(className="panel", children=[
                 html.Div(className="panel-head", children=[
                     html.Div(id="ping-banner", className="banner"),
-                    dcc.RadioItems(id="section-view", value="tl", className="radio-pills small", options=[
-                        {"label": "Pertes TL", "value": "tl"}, {"label": "Rayons", "value": "rays"}]),
+                    html.Div(className="head-right", children=[tip("section"), dcc.RadioItems(
+                        id="section-view", value="tl", className="radio-pills small", options=[
+                        {"label": "Pertes TL", "value": "tl"}, {"label": "Rayons", "value": "rays"}])]),
                 ]),
                 dcc.Loading(dcc.Graph(id="section", config={"displaylogo": False}), type="circle",
                             color="#fbbf24"),
@@ -306,6 +314,13 @@ app.layout = html.Div(className="app", children=[
                 html.Div(id="res-body"),
             ]),
             html.Div(className="panel", children=[dcc.Graph(id="profiles", config={"displaylogo": False})]),
+            html.Div(className="panel method", children=[
+                html.Div("Comment c'est calculé", className="card-title pad-title"),
+                dcc.Tabs(id="method-tab", value="grille", className="tabs", children=[
+                    dcc.Tab(label=lab, value=k, className="tab", selected_className="tab--sel")
+                    for k, lab, _ in SECTIONS]),
+                html.Div(id="method-body", className="method-body"),
+            ]),
         ]),
     ]),
 ])
@@ -409,12 +424,12 @@ def render(sub, ship, layer, source, tab):
     kpis = [
         kpi("Distance", f"{geo['dist'] / 1000:.2f}", "km"),
         kpi("Relèvement", f"{geo['bearing']:.0f}", "°"),
-        kpi("Gisement", f"{geo['gisement']:+.0f}", "°"),
-        kpi("Aspect", f"{geo['aspect']:.0f}", f"° · {aspect_label(geo['aspect'])}"),
+        kpi("Gisement", f"{geo['gisement']:+.0f}", "°", tip_key="gisement"),
+        kpi("Aspect", f"{geo['aspect']:.0f}", f"° · {aspect_label(geo['aspect'])}", tip_key="aspect"),
         kpi("Immersion SM", f"{sub['depth']:.0f}", "m"),
         kpi("Fond SM / frég.", f"{info['fond']:.0f} / {info_ship['fond']:.0f}", "m"),
         kpi("Houle Hs", f"{info_ship['hs']:.1f}", "m"),
-        kpi("Situation SM", sit, "", tone),
+        kpi("Situation SM", sit, "", tone, tip_key="situation"),
     ]
 
     def fmt(lat, lon):
@@ -475,11 +490,12 @@ def render_ping(key, sub, ship, source, view, tab):
         verdict, tone = (("Sous-marin détecté", "good") if near else ("Non détecté", "bad"))
     chips = [
         html.Span(verdict, className=f"verdict {tone}"),
-        html.Span(f"TL {b['TL']:.1f} dB"), html.Span(f"TS {b['TS']:.1f} dB"),
-        html.Span(f"EL {b['EL']:.1f} dB"),
+        html.Span([f"TL {b['TL']:.1f} dB", tip("TL")]), html.Span([f"TS {b['TS']:.1f} dB", tip("TS")]),
+        html.Span([f"EL {b['EL']:.1f} dB", tip("EL")]),
     ]
     if not ideal:
-        chips += [html.Span(f"RSB sortie {b['snr_out']:.1f} dB"), html.Span(f"excès de signal {b['SE']:+.1f} dB")]
+        chips += [html.Span([f"RSB sortie {b['snr_out']:.1f} dB", tip("SNR")]),
+                  html.Span([f"excès de signal {b['SE']:+.1f} dB", tip("SE")])]
     else:
         chips += [html.Span("cas idéal : pas de bruit")]
     banner = html.Div([html.Div(className="chips-row", children=chips),
@@ -541,6 +557,36 @@ def render_ping(key, sub, ship, source, view, tab):
     else:
         body = dcc.Graph(figure=ping_signal_figure(res), config={"displaylogo": False})
     return fig, banner, body, {}
+
+
+@app.callback(Output("method-body", "children"), Input("method-tab", "value"), Input("ping", "data"))
+def render_method(tab, key):
+    text = dict((k, t) for k, _, t in SECTIONS)[tab]
+    md = dcc.Markdown(text, mathjax=True, className="md")
+    if tab != "grille":
+        return md
+    res = PINGS.get(key) if key else None
+    if res is None or "method" not in res:
+        return html.Div(className="method-grid", children=[
+            md, html.Div(className="hint pad", children="Lancez un ping pour voir la grille réellement utilisée "
+                                                        "(nombre de rayons, pas, taille des cellules) et un zoom autour du sous-marin.")])
+    m = res["method"]
+    rows = [
+        ("Coupe", f"{m['rmax'] / 1000:.2f} km × {m['zmax']:.0f} m, bathymétrie en {m['n_section']} points"),
+        ("Rayons", f"{m['n_rays']} rayons de −85° à +85° (Δθ = {170 / (m['n_rays'] - 1):.2f}°)"),
+        ("Intégration", f"RK2, pas Δs = {m['ds']:.1f} m, {m['n_steps']} pas au maximum"),
+        ("Grille TL", f"{m['nr']} × {m['nz']} cellules de {m['dr']:.1f} m × {m['dz']:.2f} m"),
+        ("Lissage", "gaussien, σ = 1,2 cellule"),
+        ("Fenêtre cible", f"±{m['wr']:.0f} m en distance × ±{m['wz']:.1f} m en profondeur"),
+        ("Célérité à la source", f"{m['c_src']:.1f} m/s (λ = {m['c_src'] / res['params']['f0'] * 100:.1f} cm)"),
+        ("Absorption à f₀", f"{m['alpha']:.3f} dB/km"),
+        ("Échantillonnage", f"fe = {m['fs']:.0f} Hz en bande de base, impulsion de {m['n_pulse']} échantillons"),
+    ]
+    table = html.Table(className="table", children=[html.Tr([html.Td(a), html.Td(v)]) for a, v in rows])
+    zoom = dcc.Graph(figure=grid_zoom_figure(res, res["stamp"]["sub"]), config={"displaylogo": False})
+    return html.Div(className="method-grid", children=[
+        md, html.Div(children=[html.Div("Dernier ping : paramètres de calcul", className="card-title"),
+                               table, zoom])])
 
 
 if __name__ == "__main__":

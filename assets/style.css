@@ -193,3 +193,35 @@ input[type="radio"] { accent-color: var(--cyan); }
 #results .side { padding: 10px; }
 .warn-line { color: var(--amber); font-size: 12.5px; margin-top: 6px; }
 .hint.pad { padding: 10px 4px; line-height: 1.5; }
+
+/* ---------- Infobulles ---------- */
+.tip {
+  display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px;
+  margin-left: 6px; border-radius: 50%; border: 1px solid var(--muted); color: var(--muted);
+  font: italic 600 10px Georgia, serif; cursor: help; position: relative; vertical-align: middle;
+  text-transform: none; letter-spacing: 0;
+}
+.tip:hover { color: var(--cyan); border-color: var(--cyan); }
+.tip:hover::after {
+  content: attr(data-tip); position: absolute; top: 135%; left: 50%; transform: translateX(-50%);
+  width: 320px; white-space: pre-line; text-align: left; z-index: 1000;
+  background: #0b1426; color: var(--text); border: 1px solid rgba(34, 211, 238, 0.5);
+  border-radius: 10px; padding: 10px 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  font: 400 12px/1.5 Inter, "Segoe UI", system-ui, sans-serif; font-style: normal;
+}
+.sidebar .tip:hover::after { left: -40px; transform: none; }
+.kpi:nth-last-child(-n+3) .tip:hover::after { left: auto; right: -10px; transform: none; }
+.head-right { display: flex; align-items: center; gap: 8px; }
+.head-right .tip:hover::after { left: auto; right: -10px; transform: none; }
+
+/* ---------- Panneau « Comment c'est calculé » ---------- */
+.pad-title { padding: 12px 14px 0; }
+.method-body { padding: 6px 18px 18px; }
+.method-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 22px; align-items: start; }
+@media (max-width: 1300px) { .method-grid { grid-template-columns: 1fr; } }
+.md { line-height: 1.6; font-size: 13.5px; max-width: 920px; }
+.md h4 { color: #e2e8f0; margin: 18px 0 6px; font-size: 14.5px; letter-spacing: .02em; }
+.md code { background: rgba(148,163,184,0.12); padding: 1px 5px; border-radius: 5px; }
+.md strong { color: #e2e8f0; }
+.md mjx-container { color: #e2e8f0; }
+.md mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
