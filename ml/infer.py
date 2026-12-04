@@ -95,7 +95,7 @@ def image_from_ping(res, sub, decoys=True, seed=0, train_levels=True):
                  # on ne montre que les leurres réellement visibles (un leurre en zone non couverte est éteint)
                  decoys=[dict(kind=o["kind"], brg=o["brg"] % 360, r=o["r"], snr=o["snr"]) for o in objs
                          if np.isfinite(o["snr"]) and o["snr"] > 5.0 and o["r"] < R_IMG],
-                 sub_snr=float(sub_snr), train_levels=bool(train_levels))
+                 sub_snr=float(sub_snr), train_levels=bool(train_levels), noise_added=bool(scene.noise_added))
     # hors distribution : un objet au-dessus de la plage d'entraînement, ou le sous-marin très en dessous
     finite = [x for x in snrs if np.isfinite(x)]
     truth["ood"] = bool(finite and (max(finite) > TRAIN_SNR[1] + 3 or sub_snr < TRAIN_SNR[0] - 6))

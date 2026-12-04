@@ -81,6 +81,15 @@ class Scene:
         raw = res["raw"]
         self.fs = raw["fs"]
         self.noise_mf = raw["noise_mf"]
+        if not self.noise_mf or self.noise_mf <= 0:
+            # Ping lancé sans « Bruit ambiant » : l'image est normalisée par le bruit local, il en faut un.
+            # On prend le bruit ambiant réel à cet endroit (Wenz, vent issu de Hs), comme à l'entraînement.
+            b = res["budget"]
+            noise_raw = 10 ** ((b["NL_spec"] + 10 * np.log10(self.fs) - b["DI"]) / 10.0)
+            self.noise_mf = noise_raw / max(res["method"]["n_pulse"], 1)
+            self.noise_added = True
+        else:
+            self.noise_added = False
         self.Tp = p["Tp"]
         self.brg_sub = res["geo"]["bearing"]
 

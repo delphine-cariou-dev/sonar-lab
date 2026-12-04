@@ -760,6 +760,8 @@ def ia_body(a):
             f"Leurres : {len(t['decoys'])}"
             + (" · " + ", ".join(f"{d['kind']} {d['snr']:.0f} dB" for d in t["decoys"]) if t["decoys"] else ""),
             "Niveaux : " + ("ramenés à la plage d'entraînement (16-36 dB)" if t["train_levels"] else "physiques du ping")]
+    if t.get("noise_added"):
+        info.append("Ping sans bruit : bruit ambiant réel ajouté pour l'analyse (comme à l'entraînement)")
     if a.get("ckpt"):
         info.append(f"Modèle : {Path(a['ckpt']).parent.name} · AUC validation {a.get('val_auc', float('nan')):.3f}")
         info.append("Seuil : " + (f"Pfa 5 % ({a['thr_source']})" if a.get("thr_source") else "0,5 (pas encore d'évaluation)"))
