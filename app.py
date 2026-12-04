@@ -571,29 +571,23 @@ def render_ping(key, sub, ship, source, view, tab):
             html.Div(className="side", children=[table]),
         ])
     elif tab == "ppi":
-        if "ppi" not in res:
-            data = ppi_data(res)
-            res["ppi"] = (data, *ppi_image(data, env, ship))
-        data, ax_km, img, land = res["ppi"]
-        notes = [
-            ("Centre", "frégate · nord en haut · pointillé ambre = cap"),
-            ("Faisceaux", f"360 × 1° · ouverture {res['params']['bw_h']:.0f}° à −3 dB"),
-            ("Distance", "r = c·t/2 avec c = 1500 m/s"),
-            ("Niveau", "sortie du filtre adapté (dB re 1 µPa)"),
-            ("Cercle bleu", "position vraie du sous-marin"),
-            ("Carrés verts", "détections CFAR"),
-            ("Gris", "terre"),
-        ]
-        info = [html.Table(className="table", children=[html.Tr([html.Td(a), html.Td(v)]) for a, v in notes]),
-                html.Div("La réverbération (surface, fond, côte) n'est pas encore simulée : hors écho, "
-                         "l'écran ne montre que le bruit." if not res["ideal"] else
-                         "Cas idéal : sans bruit, seul l'écho du sous-marin apparaît. "
-                         "Cochez « Bruit ambiant » pour un écran réaliste.", className="hint pad")]
-        body = html.Div(className="row", children=[
-            html.Div(className="grow", children=[dcc.Graph(
-                figure=ppi_figure(res, data, env, ship, sub, ax_km, img, land),
-                config={"displaylogo": False, "scrollZoom": True})]),
-            html.Div(className="side", children=info),
+        if "ppi2" not in res:
+            out = {}
+            for mode in ("raw", "proc"):
+                data = ppi_data(res, mode=mode)
+                out[mode] = (data, *ppi_image(data, env, ship))
+            res["ppi2"] = out
+        (d_raw, ax_r, img_r, land_r), (d_proc, ax_p, img_p, land_p) = res["ppi2"]["raw"], res["ppi2"]["proc"]
+        f_raw = ppi_figure(res, d_raw, env, ship, sub, ax_r, img_r, land_r, height=520, show_det=False,
+                           title="① Brut · enveloppe |x(t)|² reçue, sans traitement")
+        f_proc = ppi_figure(res, d_proc, env, ship, sub, ax_p, img_p, land_p, height=520,
+                            title="② Traité · filtre adapté + normalisation + CFAR")
+        body = html.Div(children=[
+            html.Div(className="ppi-pair", children=[
+                dcc.Graph(figure=f_raw, config={"displaylogo": False, "scrollZoom": True}),
+                dcc.Graph(figure=f_proc, config={"displaylogo": False, "scrollZoom": True}),
+            ]),
+            ppi_explanation(res, d_raw, d_proc),
         ])
     elif tab == "paths":
         head = html.Tr([html.Th("Arrivée (s)"), html.Th("Niveau (dB)"), html.Th("Aller"), html.Th("Retour")])
@@ -606,6 +600,69 @@ def render_ping(key, sub, ship, source, view, tab):
     else:
         body = dcc.Graph(figure=ping_signal_figure(res), config={"displaylogo": False})
     return fig, banner, body, {}
+
+
+def ppi_explanation(res, d_raw, d_proc):
+    """Chaîne de traitement de l'écran PPI, chiffrée pour le ping courant."""
+    raw, p = res["raw"], res["params"]
+    fs, Tp, B = raw["fs"], raw["Tp"], raw["B_eff"]
+    n_pulse = res["method"]["n_pulse"]
+    g_th = 10 * np.log10(fs * Tp)
+    s_raw, s_mf = d_raw["info"]["snr_peak"], d_proc["info"]["snr_peak"]
+    ip = d_proc["info"]
+    N = 2 * int(1.0 * fs)
+    alpha_db = 10 * np.log10(N * (1e-6 ** (-1.0 / N) - 1))
+    res_m = 1500 * Tp / 2 if p["pulse"] == "CW" else 1500 / (2 * p["B"])
+    noisy = not res["ideal"]
+
+    def step(num, title, lines, tone=""):
+        return html.Div(className=f"step {tone}", children=[
+            html.Div([html.Span(num, className="step-num"), html.Span(title, className="step-title")],
+                     className="step-head"),
+            *[html.P(l) for l in lines]])
+
+    steps = [
+        step("0", "Formation de voies", [
+            f"L'antenne forme 360 faisceaux de 1°. Chacun privilégie une direction : un écho reçu à "
+            f"Δφ de l'axe est atténué de 2 × 3·(Δφ / {p['bw_h'] / 2:.0f}°)² dB (aller-retour, diagramme "
+            f"gaussien d'ouverture {p['bw_h']:.0f}°). C'est pour cela que l'écho forme un arc.",
+            "Le bruit, lui, arrive de partout : il est différent dans chaque faisceau."]),
+        step("①", "Brut : on n'enlève rien", [
+            f"On affiche l'enveloppe |x(t)|² du signal reçu, échantillonné à fe = {fs:.0f} Hz. Le bruit "
+            f"occupe toute cette bande, et l'écho est étalé sur la durée de l'impulsion ({Tp * 1000:.0f} ms, "
+            f"soit {1500 * Tp / 2:.0f} m à l'écran).",
+            (f"RSB au pic de l'écho : {s_raw:.1f} dB." if s_raw is not None else
+             "Cas idéal : pas de bruit, seul l'écho apparaît.")]),
+        step("②a", "Filtre adapté : réduire le bruit", [
+            f"On corrèle chaque faisceau avec la réplique de l'impulsion émise "
+            f"({'CW' if p['pulse'] == 'CW' else 'LFM'}, {n_pulse} échantillons) : "
+            "y(t) = (1/Es) ∫ x(u) s*(u − t) du. L'écho, qui ressemble à la réplique, s'additionne "
+            "en phase ; le bruit, qui ne lui ressemble pas, s'additionne au hasard.",
+            f"Gain théorique sur un bruit blanc : 10 log(fe·T) = {g_th:.1f} dB"
+            + (f" ; mesuré ici : {s_mf - s_raw:.1f} dB (RSB pic {s_mf:.1f} dB)." if s_raw is not None else "."),
+            f"Résolution en distance : {res_m:.1f} m "
+            f"({'c·T/2' if p['pulse'] == 'CW' else 'c/2B : compression d’impulsion'})."]),
+        step("②b", "Normalisation : rendre le fond uniforme", [
+            ("Pour chaque case, on estime le bruit local par la moyenne de "
+             f"{ip['n_train']} cases de part et d'autre (≈ {ip['win_train_m']:.0f} m), en sautant "
+             f"{ip['n_guard']} cases de garde (≈ {ip['win_guard_m']:.0f} m) pour ne pas compter l'écho "
+             "lui-même. On divise par cette estimation : l'écran affiche le RSB local en dB, fond ≈ 0 dB."
+             if noisy and ip.get("normalized") else
+             "Sans bruit, il n'y a rien à normaliser : on affiche la sortie du filtre adapté."),
+            "Ce n'est pas un gain supplémentaire : le bruit n'est pas supprimé, il est rendu homogène. "
+            "C'est indispensable quand le niveau de fond varie (trafic dans une direction, réverbération)."]),
+        step("②c", "Seuil CFAR : décider", [
+            f"Une case est déclarée « détection » si elle dépasse α × bruit local, avec "
+            f"α = N (Pfa^(−1/N) − 1) = {alpha_db:.1f} dB pour Pfa = 10⁻⁶ (N = {N} cellules sur l'A-scan).",
+            "Les carrés verts sont ces détections, sur le faisceau pointé vers le sous-marin.",
+        ], tone="last"),
+    ]
+    note = html.Div(className="hint pad", children=(
+        "Cochez « Bruit ambiant » puis relancez le ping : la différence entre les deux écrans apparaît "
+        "surtout en présence de bruit." if not noisy else
+        "À retenir : on ne « filtre » pas le bruit au sens d'un filtre passe-bas ; on maximise le contraste "
+        "écho/bruit (filtre adapté), puis on compare chaque case à son voisinage (normalisation, CFAR)."))
+    return html.Div(className="steps-wrap", children=[html.Div(className="steps", children=steps), note])
 
 
 @app.callback(Output("method-body", "children"), Input("method-tab", "value"), Input("ping", "data"))

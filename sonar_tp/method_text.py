@@ -208,11 +208,19 @@ $$
   formule d'**Albersheim** ($P_d$ = 50 %, $P_{fa}$ = $10^{-4}$, cible non fluctuante) :
   $DT \approx 9{,}4$ dB. Détecté si $SE > 0$.
 
-#### Écran PPI
+#### Écran PPI : brut et traité
 
 360 faisceaux de 1°. L'écho est vu par chaque faisceau avec le gain aller-retour du diagramme horizontal
 (gaussien, $-3$ dB à $\pm\theta_h/2$). Le bruit est indépendant d'un faisceau à l'autre. Distance affichée :
 $r = c\,t/2$ avec $c$ = 1500 m/s.
+
+* **Brut** : enveloppe $|x(t)|^2$, bruit dans toute la bande d'échantillonnage $f_e$.
+* **Traité** : filtre adapté (gain $10\log_{10}(f_e T)$ sur un bruit blanc), puis **normalisation** par le
+  bruit local
+$$
+\tilde P(r) = \frac{P(r)}{\frac{1}{N}\sum_{\text{entraînement}} P(r_i)}
+$$
+  et seuil CFAR. L'écran affiche alors le RSB local en dB : fond $\approx 0$ dB, écho au-dessus.
 """
 
 LIMITES = r"""

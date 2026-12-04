@@ -565,22 +565,17 @@ SONAR_GREEN = [[0.0, "#000a04"], [0.30, "#022b14"], [0.55, "#0a8a3c"],
                [0.80, "#8dfc5e"], [1.0, "#fffbd1"]]
 
 
-def ppi_figure(res, data, env, ship, sub, ax_km, img, land):
+def ppi_figure(res, data, env, ship, sub, ax_km, img, land, title=None, height=560, show_det=True):
     R = data["rmax"] / 1000
-    finite = img[np.isfinite(img)]
-    if res["ideal"]:
-        zmin, zmax = res["raw"]["floor"], float(np.nanmax(finite))
-    else:
-        med = float(np.median(finite))
-        zmin, zmax = med - 3, max(float(np.nanmax(finite)), med + 25)
+    zmin, zmax = data["zrange"]
 
     fig = go.Figure()
     fig.add_shape(type="circle", x0=-R, x1=R, y0=-R, y1=R, fillcolor="#000a04",
                   line=dict(color="rgba(141,252,94,0.5)", width=1.5), layer="below")
     fig.add_trace(go.Heatmap(
         x=ax_km, y=ax_km, z=np.round(img, 1), colorscale=SONAR_GREEN, zmin=zmin, zmax=zmax,
-        colorbar=dict(title=dict(text="dB", side="right"), thickness=10, len=0.7, outlinewidth=0),
-        hovertemplate="E %{x:.2f} km · N %{y:.2f} km<br>%{z:.0f} dB<extra></extra>"))
+        colorbar=dict(title=dict(text=data["unit"], side="right"), thickness=10, len=0.7, outlinewidth=0),
+        hovertemplate="E %{x:.2f} km · N %{y:.2f} km<br>%{z:.0f} " + data["unit"] + "<extra></extra>"))
     if land.any():
         fig.add_trace(go.Heatmap(
             x=ax_km, y=ax_km, z=np.where(land, 1.0, np.nan), showscale=False, hoverinfo="skip",
@@ -610,7 +605,7 @@ def ppi_figure(res, data, env, ship, sub, ax_km, img, land):
                                          color=C["amber"], line=dict(color="#000", width=1))))
     # Détections CFAR (faisceau sur la cible)
     brg = np.radians(res["geo"]["bearing"])
-    if res["detections"]:
+    if show_det and res["detections"]:
         rd = np.array([d["r_km"] for d in res["detections"]])
         fig.add_trace(go.Scatter(
             x=rd * np.sin(brg), y=rd * np.cos(brg), mode="markers", name="détections",
@@ -626,12 +621,11 @@ def ppi_figure(res, data, env, ship, sub, ax_km, img, land):
 
     lim = 1.13 * R
     fig.update_layout(showlegend=False,
-                      title=dict(text=f"Écran PPI · {res['params']['f0'] / 1000:.1f} kHz · "
-                                      f"portée {R:.1f} km · ouverture faisceau {res['params']['bw_h']:.0f}°",
-                                 x=0.01, font=dict(size=13)))
+                      title=dict(text=title or (f"Écran PPI · {res['params']['f0'] / 1000:.1f} kHz · "
+                                                f"portée {R:.1f} km"), x=0.01, font=dict(size=13)))
     fig.update_xaxes(range=[-lim, lim], visible=False)
     fig.update_yaxes(range=[-lim, lim], visible=False, scaleanchor="x", scaleratio=1)
-    _style(fig, height=640, margin=dict(l=10, r=10, t=40, b=10))
+    _style(fig, height=height, margin=dict(l=10, r=10, t=40, b=10))
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False)
     return fig

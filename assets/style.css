@@ -225,3 +225,18 @@ input[type="radio"] { accent-color: var(--cyan); }
 .md strong { color: #e2e8f0; }
 .md mjx-container { color: #e2e8f0; }
 .md mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+
+/* ---------- PPI brut / traité ---------- */
+.ppi-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px; }
+@media (max-width: 1300px) { .ppi-pair { grid-template-columns: 1fr; } }
+.steps-wrap { padding: 4px 14px 16px; }
+.steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1500px) { .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.step { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+  background: rgba(15, 26, 46, 0.6); font-size: 12.5px; line-height: 1.5; }
+.step p { margin: 6px 0 0; color: var(--text); }
+.step-head { display: flex; align-items: center; gap: 8px; }
+.step-num { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 6px;
+  border-radius: 999px; background: rgba(141,252,94,0.12); color: #8dfc5e; font-weight: 700; font-size: 12px; }
+.step-title { font-weight: 700; color: #e2e8f0; }
+.step.last { border-color: rgba(163, 230, 53, 0.35); }
