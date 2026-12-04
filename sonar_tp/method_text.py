@@ -260,6 +260,10 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
+    "ia_levels": "Coché : sous-marin et leurres sont ramenés dans la plage de RSB vue à l'entraînement\n"
+                 "(16-36 dB), comme dans le jeu de données. On teste le réseau dans ses conditions.\n"
+                 "Décoché : niveaux physiques du ping (écho souvent saturé, leurres faibles) :\n"
+                 "image hors distribution, le réseau peut répondre n'importe quoi.",
     "ia": "Le ping courant est converti en image PPI polaire 128×128 (même format qu'à l'entraînement),\n"
           "avec ou sans leurres. Le CNN entraîné (ml/train.py) donne la probabilité de présence ;\n"
           "Grad-CAM montre les zones qui ont pesé dans sa décision.\n"

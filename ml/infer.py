@@ -20,7 +20,10 @@ from pathlib import Path
 
 import numpy as np
 
-from .synth import DB_MAX, DB_MIN, N_BRG, N_RNG, R_IMG, Scene, _school, _sub_scatterers, _wreck, render
+from .synth import (DB_MAX, DB_MIN, N_BRG, N_RNG, R_IMG, Scene, _attenuate, _school, _sub_scatterers, _wreck,
+                    render)
+
+TRAIN_SNR = (16.0, 36.0)   # plage de RSB des objets vue à l'entraînement (ml/synth.make_images)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,24 +58,47 @@ def _load(ckpt_str, mtime):
     return model, device, float(state.get("val_auc", np.nan))
 
 
-def image_from_ping(res, sub, decoys=True, seed=0):
-    """Image normalisée [N_BRG, N_RNG] dans [0, 1] + vérité terrain (positions en cases)."""
+def image_from_ping(res, sub, decoys=True, seed=0, train_levels=True):
+    """Image normalisée [N_BRG, N_RNG] dans [0, 1] + vérité terrain (positions en cases).
+
+    train_levels=True : chaque objet est ramené dans la plage de RSB vue à l'entraînement
+    (comme dans ml/synth.make_images). Sinon : niveaux physiques du ping, qui peuvent être
+    hors distribution pour le réseau (écho saturé, leurres invisibles...).
+    """
     rng = np.random.default_rng(seed)
     scene = Scene(res, sub, rng)
-    pts = _sub_scatterers(scene, rng, 0.0)                 # niveaux physiques du ping (pas d'atténuation)
+    noise = scene.noise_mf
+
+    def level(p):
+        if not train_levels:
+            return p, (10 * np.log10(sum(q[2] for q in p) / noise) if p else np.nan)
+        p2, _, snr = _attenuate(p, noise, rng, TRAIN_SNR)
+        return p2, snr
+
+    pts, sub_snr = level(_sub_scatterers(scene, rng, 0.0))
+    snrs = [sub_snr]
     objs = []
     if decoys:
-        for _ in range(rng.integers(1, 3)):
-            p, info = _wreck(scene, rng); pts += p; objs.append(info)
-        for _ in range(rng.integers(1, 3)):
-            p, info = _school(scene, rng); pts += p; objs.append(info)
+        for maker, n in ((_wreck, rng.integers(1, 3)), (_school, rng.integers(1, 3))):
+            for _ in range(n):
+                p, info = maker(scene, rng)
+                p, snr = level(p)
+                pts += p
+                snrs.append(snr)
+                objs.append(dict(info, snr=snr))
     img_db = render(scene, pts, rng)
     img = np.clip((img_db - DB_MIN) / (DB_MAX - DB_MIN), 0, 1).astype(np.float32)
     a0 = max(res["arrivals"], key=lambda a: a["level"]) if res["arrivals"] else None
     truth = dict(sub_brg=res["geo"]["bearing"],
                  sub_r=(1500.0 * a0["t"] / 2.0) if a0 else res["geo"]["dist"],
                  in_image=bool(a0 and 1500.0 * a0["t"] / 2.0 < R_IMG),
-                 decoys=[dict(kind=o["kind"], brg=o["brg"] % 360, r=o["r"]) for o in objs])
+                 # on ne montre que les leurres réellement visibles (un leurre en zone non couverte est éteint)
+                 decoys=[dict(kind=o["kind"], brg=o["brg"] % 360, r=o["r"], snr=o["snr"]) for o in objs
+                         if np.isfinite(o["snr"]) and o["snr"] > 5.0 and o["r"] < R_IMG],
+                 sub_snr=float(sub_snr), train_levels=bool(train_levels))
+    # hors distribution : un objet au-dessus de la plage d'entraînement, ou le sous-marin très en dessous
+    finite = [x for x in snrs if np.isfinite(x)]
+    truth["ood"] = bool(finite and (max(finite) > TRAIN_SNR[1] + 3 or sub_snr < TRAIN_SNR[0] - 6))
     return img, img_db, truth
 
 
@@ -96,10 +122,10 @@ def predict(img, ckpt):
     return float(torch.sigmoid(logit).item()), cam, val_auc
 
 
-def analyse(res, sub, decoys=True, seed=0):
+def analyse(res, sub, decoys=True, seed=0, train_levels=True):
     """Analyse complète d'un ping. Retourne un dict (ou une erreur lisible)."""
     ckpt = find_checkpoint()
-    img, img_db, truth = image_from_ping(res, sub, decoys, seed)
+    img, img_db, truth = image_from_ping(res, sub, decoys, seed, train_levels)
     out = dict(img=img, img_db=img_db, truth=truth, ckpt=str(ckpt) if ckpt else None)
     k = int(np.argmax(img_db))
     out["cfar"] = dict(score=float(img.max()), max_db=float(img_db.max()),

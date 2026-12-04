@@ -356,6 +356,8 @@ app.layout = html.Div(className="app", children=[
                     html.Div(["Détection par IA", tip("ia")], className="ia-title"),
                     dcc.Checklist(id="ia-decoys", value=["on"], className="checks", options=[
                         {"label": "Ajouter des leurres (épaves, bancs de poissons)", "value": "on"}]),
+                    dcc.Checklist(id="ia-levels", value=["on"], className="checks", options=[
+                        {"label": html.Span(["Niveaux comme à l'entraînement", tip("ia_levels")]), "value": "on"}]),
                     html.Button("🧠  Détection IA", id="ia-btn", className="ia-btn"),
                     html.Div(id="ia-msg", className="hint"),
                 ]),
@@ -753,22 +755,35 @@ def ia_body(a):
         html.Div("Référence CFAR", className="kpi-label"), html.Div(cfar_txt, className="ia-text"),
         html.Div("Le CFAR ne sait pas si l'écho le plus fort est le sous-marin ou un leurre "
                  "(carré vert sur l'image).", className="hint")]))
-    info = [f"Leurres ajoutés : {len(t['decoys'])}",
-            "Sous-marin dans l'image : " + ("oui" if t["in_image"] else "non (au-delà de 8 km)")]
+    info = [f"Sous-marin : {t['sub_snr']:.0f} dB" + (" (dans l'image)" if t["in_image"] else " (au-delà de 8 km)"),
+            f"Leurres : {len(t['decoys'])}"
+            + (" · " + ", ".join(f"{d['kind']} {d['snr']:.0f} dB" for d in t["decoys"]) if t["decoys"] else ""),
+            "Niveaux : " + ("ramenés à la plage d'entraînement (16-36 dB)" if t["train_levels"] else "physiques du ping")]
     if a.get("ckpt"):
         info.append(f"Modèle : {Path(a['ckpt']).parent.name} · AUC validation {a.get('val_auc', float('nan')):.3f}")
         info.append("Seuil : " + (f"Pfa 5 % ({a['thr_source']})" if a.get("thr_source") else "0,5 (pas encore d'évaluation)"))
     cards.append(html.Div(className="ia-verdict", children=[html.Div("Contexte", className="kpi-label"),
                                                             *[html.Div(i, className="ia-text small") for i in info]]))
+    if t.get("ood"):
+        cards.insert(0, html.Div(className="ia-ood", children=[
+            "⚠ Image hors distribution : certains échos sortent de la plage vue à l'entraînement "
+            "(16-36 dB). Le réseau n'a jamais vu ce cas : sa réponse n'est pas fiable. "
+            "Cochez « Niveaux comme à l'entraînement » pour le tester dans ses conditions."]))
     return html.Div(children=[
         html.Div(className="ia-cards", children=cards),
+        html.Div(className="hint pad", children=[
+            html.B("Lire les images : "),
+            "c'est l'écran sonar « déroulé ». Horizontalement la distance depuis la frégate (0-8 km), "
+            "verticalement le relèvement (0° = nord, 90° = est, 270° = ouest) : chaque ligne est un faisceau. "
+            "La couleur indique de combien l'écho dépasse le bruit local (noir = bruit, blanc = écho fort)."]),
         dcc.Graph(figure=ia_figure(a), config={"displaylogo": False}),
         html.Div(className="hint pad", children=[
             html.P("Cercle bleu : sous-marin (vérité). Croix blanches : leurres. Carré vert : écho le plus fort "
                    "(ce que choisirait le CFAR). Grad-CAM (à droite) : en rouge, les zones qui ont fait monter le "
                    "score du réseau. Si elles tombent sur le sous-marin, le réseau a « regardé au bon endroit »."),
-            html.P("Attention : un ping de l'interface peut sortir de la plage vue à l'entraînement (RSB 16-36 dB). "
-                   "Un écho beaucoup plus fort ou plus faible est hors distribution : le réseau peut s'y tromper."),
+            html.P("Hors distribution : le réseau n'a appris que des échos de 16 à 36 dB, sous-marin et leurres "
+                   "confondus. Un écho saturé ou des leurres invisibles (niveaux physiques) sont des cas qu'il n'a "
+                   "jamais vus : il peut se tromper avec assurance. C'est une limite générale des réseaux de neurones."),
         ]),
     ])
 
@@ -776,13 +791,14 @@ def ia_body(a):
 @app.callback(
     Output("ia", "data"), Output("res-tab", "value"), Output("ia-msg", "children"),
     Input("ia-btn", "n_clicks"), State("ping", "data"), State("ia-decoys", "value"), State("sub", "data"),
+    State("ia-levels", "value"),
     prevent_initial_call=True,
 )
-def do_ia(n, key, decoys, sub):
+def do_ia(n, key, decoys, sub, levels=("on",)):
     res = PINGS.get(key) if key else None
     if res is None:
         return no_update, no_update, "Lancez d'abord un ping."
-    a = analyse(res, res["stamp"]["sub"], decoys=bool(decoys), seed=int(n or 0))
+    a = analyse(res, res["stamp"]["sub"], decoys=bool(decoys), seed=int(n or 0), train_levels=bool(levels))
     a["ping"] = key
     ia_key = uuid.uuid4().hex
     IA[ia_key] = a
