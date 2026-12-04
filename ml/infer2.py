@@ -88,7 +88,8 @@ def build_scene(res, decoys=True, seed=0):
         for a in res["arrivals"]:
             pts += to_absolute(shape, scene.brg_sub, C * a["t"] / 2.0, 10 ** (a["level"] / 10.0) / noise)
         a0 = max(res["arrivals"], key=lambda a: a["level"])
-        objects.append(dict(kind=SUB, brg=scene.brg_sub % 360, r=C * a0["t"] / 2.0, pts=pts))
+        objects.append(dict(kind=SUB, brg=scene.brg_sub % 360, r=C * a0["t"] / 2.0, pts=pts,
+                            rs=[C * a["t"] / 2.0 for a in res["arrivals"]]))   # un écho par trajet
     if decoys:
         for kind, n in ((WRECK, rng.integers(1, 3)), (SCHOOL, rng.integers(1, 3))):
             for _ in range(int(n)):
@@ -132,7 +133,7 @@ def _associate(c, objects):
     best, kind = None, NOISE
     for o in objects:
         db = abs((c["brg"] - o["brg"] + 180) % 360 - 180)
-        dr = abs(c["r"] - o["r"])
+        dr = min(abs(c["r"] - r) for r in o.get("rs", [o["r"]]))   # sous-marin : n'importe lequel de ses trajets
         ext = 150.0 if o["kind"] == SCHOOL else 60.0
         if db < ASSOC_DEG and dr < ASSOC_M + ext and (best is None or dr < best):
             best, kind = dr, o["kind"]
