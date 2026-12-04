@@ -260,14 +260,11 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
-    "ia_levels": "Coché : les niveaux réels du ping sont plafonnés à 36 dB, le haut de la plage vue à\n"
-                 "l'entraînement (16-36 dB) : un écho fort reste le plus fort, sans saturer l'image.\n"
-                 "Décoché : niveaux physiques du ping (écho souvent saturé, leurres faibles) :\n"
-                 "image hors distribution, le réseau peut répondre n'importe quoi.",
-    "ia": "Le ping courant est converti en image PPI polaire 128×128 (même format qu'à l'entraînement),\n"
-          "avec ou sans leurres. Le CNN entraîné (ml/train.py) donne la probabilité de présence ;\n"
-          "Grad-CAM montre les zones qui ont pesé dans sa décision.\n"
-          "Comparaison : le CFAR sur la même image ne regarde que l'écho le plus fort.",
+    "ia": "Chaîne à deux étages. ① CFAR : sur l'écran complet, les échos à plus de 12 dB\n"
+          "au-dessus du bruit deviennent des candidats (6 au plus). ② CNN : une vignette haute\n"
+          "résolution (32 faisceaux de 1° × 64 cases de 4 m) de chaque candidat est classée en\n"
+          "bruit / sous-marin / épave / banc. Objets aux niveaux physiques du ping (plafond 55 dB).\n"
+          "Modèle : ml/train_patches.py (données : ml/generate_patches.py).",
     "shadow": "Zone d'ombre (grisé, contour pointillé) : eau qu'aucun rayon n'atteint\n"
               "sans avoir rebondi sur le fond (trajets directs et réfléchis en surface).\n"
               "Calculée par le tracé de rayons de ce ping : elle dépend du type de sonar,\n"

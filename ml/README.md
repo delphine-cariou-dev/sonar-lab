@@ -81,3 +81,58 @@ python ml/generate.py data/ml_aout/test_novembre --scenes 80 --seed 2 --env bret
   plus riches, randomisation de domaine, puis données réelles et ajustement fin.
 - Pas encore de réverbération ni de cibles en mouvement (Doppler, suivi sur
   plusieurs pings), qui sont les vrais indices opérationnels.
+
+---
+
+## Version 2 · chaîne à deux étages (CFAR puis classification de vignettes)
+
+### Pourquoi une v2
+
+La v1 (un CNN sur l'écran complet 128×128) plafonnait (AUC 0,72). Quatre causes :
+
+1. **Résolution** : une case de 62,5 m contient tout le sous-marin, qui ressemble alors à n'importe quel point brillant.
+2. **Raccourci (*shortcut learning*)** : les classes n'avaient pas les mêmes niveaux, donc « brillant = banc » marchait à l'entraînement.
+3. **Bruit d'étiquettes (*label noise*)** : certaines images « avec sous-marin » ne le montraient pas.
+4. **Hors distribution (*out-of-distribution*)** : un vrai ping à 55 dB ne ressemblait à rien de connu.
+
+### Ce qui change
+
+| | v1 | v2 |
+|---|---|---|
+| Question posée | « y a-t-il un sous-marin dans l'écran ? » | ① CFAR : « y a-t-il un écho ? » ② CNN : « quel objet ? » |
+| Entrée du réseau | écran 128×128, cases de 62,5 m × 2,8° | vignette 32×64, cases de 4 m × 1° |
+| Classes | 2 | 4 : bruit, sous-marin, épave, banc |
+| Niveaux | 16-36 dB, différents par classe | 14-55 dB, **même plage pour toutes les classes** |
+| Trajets multiples | sous-marin seulement | **même modèle pour tous les objets** (`ml/objects.py`) |
+| Impulsions | celle du ping | CW 100 ms, LFM 200 ms · 1 kHz, LFM 1 s · 500 Hz |
+| Référence | CFAR (écho le plus fort) | descripteurs experts + régression logistique (`ml/features.py`) |
+
+### Fichiers
+
+- `ml/objects.py` : formes des objets (points brillants), communes au jeu de données et à l'appli.
+- `ml/patches.py` : rendu des écrans et vignettes (faisceau, filtre adapté, bruit).
+- `ml/generate_patches.py` : jeu de vignettes équilibré + `apercu.png`.
+- `ml/model_patch.py` : `PatchCNN` (noyaux 3×5, plus longs en distance).
+- `ml/train_patches.py` : entraînement, choix du meilleur modèle par l'AUC « sous-marin contre le reste ».
+- `ml/features.py` : la référence « opérateur » (longueur de l'écho, points brillants, étendue…).
+- `ml/evaluate_patches.py` : matrice de confusion, ROC, Pd à Pfa 5 % et 1 %, origine des fausses alarmes, Pd selon le RSB (CW contre LFM).
+- `ml/infer2.py` : la chaîne complète sur le ping de l'appli (onglet IA).
+
+### Commandes (depuis la racine du dépôt)
+
+```bash
+python ml/generate_patches.py data/ml2/train --n 24000 --seed 0
+python ml/generate_patches.py data/ml2/val --n 4000 --seed 1
+python ml/generate_patches.py data/ml2/test --n 4000 --seed 2
+python ml/train_patches.py data/ml2 --epochs 30
+python ml/evaluate_patches.py data/ml2/test data/ml2/runs/cnn_vignettes/best.pth
+python app.py
+```
+
+L'onglet IA utilise automatiquement le dernier `data/ml2*/runs/*/best.pth`, et le seuil à Pfa 5 % de l'évaluation.
+
+### Questions à se poser sur les résultats
+
+- Le CNN fait-il mieux que les descripteurs experts ? Si non, le deep learning n'apporte rien ici.
+- Les fausses alarmes viennent-elles surtout des épaves ? Un sous-marin vu par le travers (*broadside*) est court en distance, comme une épave.
+- La CW (100 ms, soit 75 m de résolution) est-elle nettement moins bonne que la LFM (0,75 à 1,5 m) ?

@@ -1,0 +1,192 @@
+"""
+Inférence v2 sur le ping courant : chaîne à DEUX ÉTAGES, comme un vrai sonar.
+
+  Étage 1 — détection (CFAR) : sur l'écran complet (128 faisceaux × 128 cases de
+    62,5 m, 0-8 km), on garde les maxima locaux à plus de 12 dB au-dessus du bruit,
+    avec suppression des non-maxima (un seul candidat par objet), 6 au plus.
+    Question posée : « y a-t-il un écho ici ? »
+  Étage 2 — classification (CNN) : pour chaque candidat, vignette haute résolution
+    (32 faisceaux de 1° × 64 cases de 4 m) -> bruit / sous-marin / épave / banc.
+    Question posée : « quel objet a produit cet écho ? »
+
+Les objets sont placés aux niveaux PHYSIQUES du ping : le sous-marin avec ses vrais
+trajets (une copie de la coque par arrivée), les leurres avec la perte de propagation
+de la grille au point où on les pose. Le jeu d'entraînement couvre 14-55 dB : un
+objet plus fort est ramené à 55 dB et signalé.
+"""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from .objects import CLASSES, NOISE, SCHOOL, SUB, WRECK, make, submarine, to_absolute
+from .patches import P_DBRG, P_DR, patch_grid, render
+from .synth import Scene
+
+ROOT = Path(__file__).resolve().parents[1]
+C = 1500.0
+N_B, N_R = 128, 128
+R_MIN_SCREEN = 8000.0      # portée minimale de l'écran ; étendue pour inclure le sous-marin
+DET_DB = 12.0               # seuil de l'étage 1 (dB au-dessus du bruit moyen)
+MAX_CAND = 6
+SNR_CAP = 55.0              # haut de la plage d'entraînement
+ASSOC_M, ASSOC_DEG = 200.0, 6.0
+
+
+def find_checkpoint():
+    """Dernier modèle de vignettes entraîné : data/ml2*/runs/*/best.pth, ou None."""
+    c = sorted((ROOT / "data").glob("ml2*/runs/*/best.pth"), key=lambda p: p.stat().st_mtime)
+    return c[-1] if c else None
+
+
+def sub_threshold(ckpt):
+    """Seuil sur P(sous-marin) à Pfa 5 % lu dans eval_vignettes_*.json, sinon None (classe la plus probable)."""
+    for e in sorted(Path(ckpt).parent.glob("eval_vignettes_*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        d = json.loads(e.read_text(encoding="utf-8"))["detecteurs"].get("CNN", {})
+        if "seuil_a_pfa_0.05" in d:
+            return float(d["seuil_a_pfa_0.05"]), e.name
+    return None, None
+
+
+@lru_cache(maxsize=2)
+def _load(ckpt_str, mtime):
+    import torch
+    from .model_patch import PatchCNN
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    st = torch.load(ckpt_str, map_location=device)
+    m = PatchCNN().to(device)
+    m.load_state_dict(st["state_dict"])
+    m.eval()
+    return m, device, float(st.get("val_auc", np.nan))
+
+
+def _cap(pts):
+    """RSB total d'un objet (dB) ; ramené à SNR_CAP s'il dépasse. Puissances déjà en unités de bruit."""
+    tot = sum(p[2] for p in pts)
+    snr = 10 * np.log10(max(tot, 1e-30))
+    if snr <= SNR_CAP:
+        return pts, snr, False
+    f = 10 ** ((SNR_CAP - snr) / 10.0)
+    return [(b, r, P * f) for b, r, P in pts], snr, True
+
+
+def build_scene(res, decoys=True, seed=0):
+    """Objets du ping (positions absolues, puissances / bruit) + vérité terrain."""
+    rng = np.random.default_rng(seed)
+    scene = Scene(res, None, rng)
+    noise = scene.noise_mf
+    objects = []
+    r_sub = C * max(res["arrivals"], key=lambda a: a["level"])["t"] / 2.0 if res["arrivals"] else res["geo"]["dist"]
+    R = float(np.clip(r_sub + 2000.0, R_MIN_SCREEN, 25000.0))
+    # sous-marin : forme commune (ml/objects.py), une copie par trajet réel du ping
+    if res["arrivals"]:
+        shape, info = submarine(rng, length=100.0, aspect=res["geo"]["aspect"])
+        pts = []
+        for a in res["arrivals"]:
+            pts += to_absolute(shape, scene.brg_sub, C * a["t"] / 2.0, 10 ** (a["level"] / 10.0) / noise)
+        a0 = max(res["arrivals"], key=lambda a: a["level"])
+        objects.append(dict(kind=SUB, brg=scene.brg_sub % 360, r=C * a0["t"] / 2.0, pts=pts))
+    if decoys:
+        for kind, n in ((WRECK, rng.integers(1, 3)), (SCHOOL, rng.integers(1, 3))):
+            for _ in range(int(n)):
+                brg, r = rng.uniform(0, 360), rng.uniform(900, min(R, 9000.0) - 400)
+                z = scene.bottom_at(r) - 3.0 if kind == WRECK else rng.uniform(15, max(20, min(200, scene.bottom_at(r) - 10)))
+                ts = rng.uniform(5, 20) if kind == WRECK else rng.uniform(-10, 12)
+                r_app, P = scene.echo_at(r, z, ts)
+                rel, _ = make(kind, rng)
+                objects.append(dict(kind=kind, brg=brg, r=r_app, pts=to_absolute(rel, brg, r_app, P / noise)))
+    for o in objects:
+        o["pts"], o["snr"], o["capped"] = _cap(o["pts"])
+    p = res["params"]
+    sig = dict(R=R, hw=scene.half_width, fs=scene.fs, bw_h=scene.bw_h, pulse=p["pulse"], Tp=p["Tp"], B=p["B"],
+               noise_added=scene.noise_added)
+    return objects, sig, rng
+
+
+def stage1(objects, sig, rng):
+    """Écran complet grossier + candidats (maxima locaux > DET_DB, suppression des non-maxima)."""
+    beams = (np.arange(N_B) + 0.5) * 360.0 / N_B
+    r_edges = np.linspace(0.0, sig["R"], N_R + 1)
+    pts = [q for o in objects for q in o["pts"]]
+    db = render(pts, beams, r_edges, sig["hw"], sig["bw_h"], sig["fs"], rng)
+    d = db.copy()
+    d[:, :max(2, int(300.0 / (r_edges[1] - r_edges[0])))] = -99    # zone aveugle (émission)
+    cands = []
+    nb = 4                                          # voisinage supprimé : ±11° et ±320 m
+    nr = max(2, int(round(320.0 / (r_edges[1] - r_edges[0]))))
+    while len(cands) < MAX_CAND:
+        k = int(np.argmax(d))
+        ib, ir = divmod(k, N_R)
+        if d[ib, ir] < DET_DB:
+            break
+        cands.append(dict(brg=float(beams[ib]), r=float((r_edges[ir] + r_edges[ir + 1]) / 2), db=float(d[ib, ir])))
+        rows = [(ib + j) % N_B for j in range(-nb, nb + 1)]
+        d[np.ix_(rows, np.arange(max(ir - nr, 0), min(ir + nr + 1, N_R)))] = -99
+    return db, cands
+
+
+def _associate(c, objects):
+    best, kind = None, NOISE
+    for o in objects:
+        db = abs((c["brg"] - o["brg"] + 180) % 360 - 180)
+        dr = abs(c["r"] - o["r"])
+        ext = 150.0 if o["kind"] == SCHOOL else 60.0
+        if db < ASSOC_DEG and dr < ASSOC_M + ext and (best is None or dr < best):
+            best, kind = dr, o["kind"]
+    return kind
+
+
+def stage2(objects, sig, cands, rng):
+    pts = [q for o in objects for q in o["pts"]]
+    for c in cands:
+        beams, r_edges = patch_grid(c["brg"], max(c["r"], 140.0))
+        c["patch_db"] = render(pts, beams, r_edges, sig["hw"], sig["bw_h"], sig["fs"], rng)
+        c["truth"] = _associate(c, objects)
+    return cands
+
+
+def classify(cands, ckpt):
+    import torch
+    from .patches import to_unit
+    m, device, val_auc = _load(str(ckpt), Path(ckpt).stat().st_mtime)
+    if not cands:
+        return val_auc
+    x = torch.from_numpy(np.stack([to_unit(c["patch_db"]).astype(np.float32) for c in cands]))[:, None].to(device)
+    with torch.no_grad():
+        p = torch.softmax(m(x), 1).cpu().numpy()
+    for c, pc in zip(cands, p):
+        c["probs"] = pc.tolist()
+    return val_auc
+
+
+def analyse(res, decoys=True, seed=0):
+    objects, sig, rng = build_scene(res, decoys, seed)
+    screen_db, cands = stage1(objects, sig, rng)
+    cands = stage2(objects, sig, cands, rng)
+    out = dict(screen_db=screen_db, cands=cands, sig=sig,
+               objects=[dict(kind=o["kind"], brg=o["brg"], r=o["r"], snr=o["snr"], capped=o["capped"]) for o in objects
+                        if o["snr"] > 5.0])   # un leurre posé en zone non insonifiée est invisible : on ne le montre pas
+    ckpt = find_checkpoint()
+    out["ckpt"] = str(ckpt) if ckpt else None
+    if ckpt is None:
+        out["error"] = ("Aucun modèle de vignettes trouvé (data/ml2*/runs/*/best.pth). "
+                        "Lancez ml/generate_patches.py puis ml/train_patches.py. L'étage 1 (CFAR) est affiché seul.")
+        return out
+    try:
+        out["val_auc"] = classify(cands, ckpt)
+    except ImportError:
+        out["error"] = "PyTorch n'est pas installé dans l'environnement qui lance l'appli."
+        return out
+    thr, src = sub_threshold(ckpt)
+    out.update(thr=thr, thr_source=src)
+    for c in cands:
+        p = np.asarray(c["probs"])
+        c["pred"] = SUB if (thr is not None and p[SUB] >= thr) else int(np.argmax(p if thr is None else
+                                                                                  np.where(np.arange(4) == SUB, -1, p)))
+    return out
+
+
+__all__ = ["analyse", "find_checkpoint", "CLASSES", "P_DBRG", "P_DR"]

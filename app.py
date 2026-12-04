@@ -23,13 +23,14 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
-from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia_figure, map_figure,
-                              train_examples_figure,
+from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_screen_figure,
+                              map_figure,
                               ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
-from ml.infer import analyse, train_examples
+from ml.infer2 import analyse as analyse2
+from ml.objects import CLASSES as IA_CLASSES, SUB as IA_SUB
 from sonar_tp.audio import make_audio
 from sonar_tp.simulation import PingParams, run_ping, sonar_position
 from sonar_tp.physics import sound_speed_mackenzie
@@ -357,8 +358,6 @@ app.layout = html.Div(className="app", children=[
                     html.Div(["Détection par IA", tip("ia")], className="ia-title"),
                     dcc.Checklist(id="ia-decoys", value=["on"], className="checks", options=[
                         {"label": "Ajouter des leurres (épaves, bancs de poissons)", "value": "on"}]),
-                    dcc.Checklist(id="ia-levels", value=["on"], className="checks", options=[
-                        {"label": html.Span(["Niveaux comme à l'entraînement", tip("ia_levels")]), "value": "on"}]),
                     html.Button("🧠  Détection IA", id="ia-btn", className="ia-btn"),
                     html.Div(id="ia-msg", className="hint"),
                 ]),
@@ -729,94 +728,87 @@ IA: "OrderedDict[str, dict]" = OrderedDict()
 def ia_body(a):
     if a is None:
         return html.Div(className="paths hint", children="Lancez un ping, puis cliquez sur « 🧠 Détection IA ».")
-    t = a["truth"]
+    cands, objs = a["cands"], a["objects"]
     cards = []
     if "error" in a:
         cards.append(html.Div(a["error"], className="warn-line"))
-    else:
-        p, thr = a["prob"], a["thr_cnn"]
-        det = p >= thr
+    subs = [c for c in cands if c.get("pred") == IA_SUB]
+    truth_sub = next((o for o in objs if o["kind"] == IA_SUB), None)
+    hit = [c for c in cands if c["truth"] == IA_SUB]
+    if "error" not in a:
+        verdict = (f"Sous-marin signalé : candidat {cands.index(subs[0]) + 1}" if subs else "Aucun sous-marin signalé")
         cards.append(html.Div(className="ia-verdict", children=[
-            html.Div("CNN", className="kpi-label"),
-            html.Div(f"{p * 100:.0f} %", className="ia-prob " + ("good" if det else "bad")),
-            html.Div(className="gauge", children=[html.Div(style={"width": f"{p * 100:.0f}%"},
-                                                           className="gauge-fill " + ("good" if det else "bad")),
-                                                  html.Div(style={"left": f"{thr * 100:.0f}%"}, className="gauge-thr")]),
-            html.Div(("Sous-marin détecté" if det else "Pas de sous-marin") + f" (seuil {thr:.2f})",
-                     className="ia-text"),
-        ]))
-    c = a["cfar"]
-    if a.get("thr_cfar") is not None:
-        cdet = c["score"] > a["thr_cfar"]
-        cfar_txt = (f"Écho le plus fort : {c['max_db']:.1f} dB → "
-                    + ("« détection »" if cdet else "rien") + " au seuil Pfa 5 %")
+            html.Div("Verdict de la chaîne", className="kpi-label"),
+            html.Div(verdict, className="ia-prob " + ("good" if subs else "bad"), style={"fontSize": "20px"}),
+            html.Div(f"{len(cands)} écho(s) retenu(s) par l'étage 1, classés par l'étage 2. "
+                     + ("Seuil P(sous-marin) à Pfa 5 % : " + f"{a['thr']:.2f}" if a.get("thr") is not None
+                        else "Pas encore d'évaluation : classe la plus probable."), className="ia-text small")]))
+    # vérité
+    info = []
+    if truth_sub is None:
+        info.append("Sous-marin : aucun trajet ne l'atteint (invisible pour ce ping)")
     else:
-        cfar_txt = f"Écho le plus fort de l'image : {c['max_db']:.1f} dB au-dessus du bruit local"
-    cards.append(html.Div(className="ia-verdict", children=[
-        html.Div("Référence CFAR", className="kpi-label"), html.Div(cfar_txt, className="ia-text"),
-        html.Div("Le CFAR ne sait pas si l'écho le plus fort est le sous-marin ou un leurre "
-                 "(carré vert sur l'image).", className="hint")]))
-    info = [f"Sous-marin : {t['sub_snr']:.0f} dB" + (" (dans l'image)" if t["in_image"] else " (au-delà de 8 km)"),
-            f"Leurres : {len(t['decoys'])}"
-            + (" · " + ", ".join(f"{d['kind']} {d['snr']:.0f} dB" for d in t["decoys"]) if t["decoys"] else ""),
-            "Niveaux : " + ("physiques, plafonnés à 36 dB (haut de la plage d'entraînement)" if t["train_levels"]
-                            else "physiques du ping, sans plafond")]
-    if t.get("noise_added"):
-        info.append("Ping sans bruit : bruit ambiant réel ajouté pour l'analyse (comme à l'entraînement)")
+        info.append(f"Sous-marin : {truth_sub['snr']:.0f} dB à {truth_sub['r'] / 1000:.1f} km"
+                    + (" (ramené à 55 dB, haut de la plage d'entraînement)" if truth_sub["capped"] else "")
+                    + (" · trouvé par l'étage 1" if hit else " · MANQUÉ par l'étage 1"))
+    dec = [o for o in objs if o["kind"] != IA_SUB]
+    info.append(f"Leurres visibles : {len(dec)}" + (" · " + ", ".join(
+        f"{IA_CLASSES[o['kind']]} {o['snr']:.0f} dB" for o in dec) if dec else ""))
+    if a["sig"].get("noise_added"):
+        info.append("Ping sans bruit : bruit ambiant réel ajouté pour l'analyse")
     if a.get("ckpt"):
-        info.append(f"Modèle : {Path(a['ckpt']).parent.name} · AUC validation {a.get('val_auc', float('nan')):.3f}")
-        info.append("Seuil : " + (f"Pfa 5 % ({a['thr_source']})" if a.get("thr_source") else "0,5 (pas encore d'évaluation)"))
-    cards.append(html.Div(className="ia-verdict", children=[html.Div("Contexte", className="kpi-label"),
+        info.append(f"Modèle : {Path(a['ckpt']).parent.name} · AUC sous-marin (val) {a.get('val_auc', float('nan')):.3f}")
+    cards.append(html.Div(className="ia-verdict", children=[html.Div("Vérité terrain", className="kpi-label"),
                                                             *[html.Div(i, className="ia-text small") for i in info]]))
-    if t.get("ood"):
-        cards.insert(0, html.Div(className="ia-ood", children=[
-            "⚠ Image hors distribution : certains échos sortent de la plage vue à l'entraînement "
-            "(16-36 dB). Le réseau n'a jamais vu ce cas : sa réponse n'est pas fiable. "
-            "Cochez « Niveaux comme à l'entraînement » pour le tester dans ses conditions."]))
+    # tableau des candidats
+    head = html.Tr([html.Th(h) for h in ("#", "relèvement", "distance", "niveau", "prédiction", "P(sous-marin)", "vérité")])
+    rows = []
+    for i, c in enumerate(cands, 1):
+        pred = IA_CLASSES[c["pred"]] if c.get("pred") is not None else "—"
+        ok = c.get("pred") == c["truth"] if c.get("pred") is not None else None
+        rows.append(html.Tr([html.Td(str(i)), html.Td(f"{c['brg']:.0f}°"), html.Td(f"{c['r'] / 1000:.2f} km"),
+                             html.Td(f"{c['db']:.0f} dB"), html.Td(pred),
+                             html.Td(f"{c['probs'][IA_SUB]:.2f}" if "probs" in c else "—"),
+                             html.Td(IA_CLASSES[c["truth"]] + ("" if ok is None else (" ✓" if ok else " ✗")))]))
+    table = html.Table(className="table", children=[head, *rows]) if cands else html.Div(
+        "L'étage 1 n'a trouvé aucun écho à plus de 12 dB.", className="hint")
     return html.Div(children=[
         html.Div(className="ia-cards", children=cards),
         html.Div(className="hint pad", children=[
-            html.B("Lire les images : "),
-            "ce sont des écrans sonar ronds, comme l'onglet « Écran PPI » : la frégate (triangle) au centre, le nord "
-            "en haut, un cercle tous les 2 km jusqu'à 8 km. La couleur indique de combien l'écho dépasse le bruit "
-            "local (noir = bruit, vert puis blanc = écho fort). Cercle bleu = le sous-marin, croix = leurres, "
-            "carré vert = l'écho le plus fort (le choix du CFAR)."]),
-        dcc.Graph(figure=ia_figure(a), config={"displaylogo": False}),
+            html.B("Chaîne à deux étages, comme un vrai sonar. "),
+            "① Le CFAR repère les échos qui dépassent le bruit (question : « y a-t-il quelque chose ? »). "
+            "② Pour chaque écho, une vignette haute résolution (32° × 256 m, cases de 4 m) est donnée au CNN, "
+            "qui dit quel objet l'a produit : bruit, sous-marin, épave ou banc de poissons (question : « quoi ? »). "
+            "Carrés numérotés = candidats (couleur = classe prédite) ; petites croix = vérité."]),
+        dcc.Graph(figure=ia2_screen_figure(a), config={"displaylogo": False}),
+        html.Div(className="pad", children=table),
         *([html.Div(className="hint pad", children=[
-            html.B("Pour comparer, des images du jeu d'entraînement "),
-            "(même format, même dessin ; cercle rose = sous-marin). Le réseau n'a vu que ce genre d'images : "
-            "si l'écran analysé leur ressemble, sa réponse a un sens ; sinon, elle est hors distribution."]),
-           dcc.Graph(figure=train_examples_figure(a["examples"]), config={"displaylogo": False})]
-          if a.get("examples") else []),
-        html.Div(className="hint pad", children=[
-            html.P("Cercle bleu : sous-marin (vérité). Croix blanches : leurres. Carré vert : écho le plus fort "
-                   "(ce que choisirait le CFAR). Grad-CAM (à droite) : en rouge, les zones qui ont fait monter le "
-                   "score du réseau. Si elles tombent sur le sous-marin, le réseau a « regardé au bon endroit »."),
-            html.P("Hors distribution : le réseau n'a appris que des échos de 16 à 36 dB, sous-marin et leurres "
-                   "confondus. Un écho saturé ou des leurres invisibles (niveaux physiques) sont des cas qu'il n'a "
-                   "jamais vus : il peut se tromper avec assurance. C'est une limite générale des réseaux de neurones."),
-        ]),
+            html.B("② Étage 2 · vignettes : "),
+            "distance en horizontal (±128 m), relèvement en vertical (±16°). Un sous-marin = un écho long "
+            "(sa coque) avec quelques points forts (avant, kiosque, arrière) ; une épave = quelques points "
+            "irréguliers, plus courte ; un banc = un nuage étalé et granuleux. Les barres donnent les probabilités."]),
+           dcc.Graph(figure=ia2_patches_figure(a), config={"displaylogo": False})] if cands else []),
     ])
 
 
 @app.callback(
     Output("ia", "data"), Output("res-tab", "value"), Output("ia-msg", "children"),
-    Input("ia-btn", "n_clicks"), State("ping", "data"), State("ia-decoys", "value"), State("sub", "data"),
-    State("ia-levels", "value"),
+    Input("ia-btn", "n_clicks"), State("ping", "data"), State("ia-decoys", "value"),
     prevent_initial_call=True,
 )
-def do_ia(n, key, decoys, sub, levels=("on",)):
+def do_ia(n, key, decoys):
     res = PINGS.get(key) if key else None
     if res is None:
         return no_update, no_update, "Lancez d'abord un ping."
-    a = analyse(res, res["stamp"]["sub"], decoys=bool(decoys), seed=int(n or 0), train_levels=bool(levels))
-    a["examples"] = train_examples(a.get("ckpt"), n=4, seed=int(n or 0))
+    a = analyse2(res, decoys=bool(decoys), seed=int(n or 0))
     a["ping"] = key
     ia_key = uuid.uuid4().hex
     IA[ia_key] = a
     while len(IA) > 4:
         IA.popitem(last=False)
-    msg = a.get("error", "") or f"Probabilité CNN : {a['prob'] * 100:.0f} %"
+    subs = [i + 1 for i, c in enumerate(a["cands"]) if c.get("pred") == IA_SUB]
+    msg = a.get("error", "") or (f"{len(a['cands'])} écho(s) · sous-marin : candidat {subs[0]}" if subs
+                                  else f"{len(a['cands'])} écho(s) · aucun sous-marin")
     return ia_key, "ia", msg
 
 

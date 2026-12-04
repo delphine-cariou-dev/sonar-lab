@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def find_checkpoint():
     """Dernier best.pth entraîné (data/ml*/runs/*/best.pth), ou None."""
-    cands = sorted((ROOT / "data").glob("ml*/runs/*/best.pth"), key=lambda p: p.stat().st_mtime)
+    cands = sorted((p for p in (ROOT / "data").glob("ml*/runs/*/best.pth") if not p.parts[-4].startswith("ml2")),
+                   key=lambda p: p.stat().st_mtime)
     return cands[-1] if cands else None
 
 

@@ -986,3 +986,100 @@ def train_examples_figure(ex):
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False)
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Détection par IA v2 : chaîne à deux étages (CFAR puis CNN de vignettes)
+# ---------------------------------------------------------------------------
+CLASS_COLORS = {0: "#94a3b8", 1: C["cyan"], 2: C["amber"], 3: C["violet"]}
+CLASS_SYMBOLS = {1: "circle-open", 2: "x-thin-open", 3: "diamond-open"}
+
+
+def _polar_to_disk(img, R, npx=240):
+    """[n_beams, n_cells] (0-360°, 0-R) -> image carrée, nord en haut, NaN hors du disque."""
+    nb, nr = img.shape
+    ax = np.linspace(-1.0, 1.0, npx)
+    X, Y = np.meshgrid(ax, ax)
+    r = np.hypot(X, Y)
+    brg = np.degrees(np.arctan2(X, Y)) % 360.0
+    out = np.asarray(img, float)[(brg / 360 * nb).astype(int) % nb, np.clip((r * nr).astype(int), 0, nr - 1)]
+    out[r > 1] = np.nan
+    return np.linspace(-R / 1000, R / 1000, npx), out
+
+
+def _xy(brg, r):
+    b = np.radians(brg)
+    return r / 1000 * np.sin(b), r / 1000 * np.cos(b)
+
+
+def ia2_screen_figure(a):
+    """Étage 1 : écran complet, candidats numérotés (couleur = classe prédite), vérité en filigrane."""
+    from ml.objects import CLASSES
+    R = a["sig"]["R"]
+    ax, img = _polar_to_disk(np.clip(a["screen_db"], -5, 40), R)
+    fig = go.Figure()
+    fig.add_trace(go.Heatmap(x=ax, y=ax, z=img, colorscale=SONAR_GREEN, zmin=-3, zmax=30, hoverongaps=False,
+                             colorbar=dict(title=dict(text="dB / bruit", side="right"), thickness=10, len=0.7),
+                             hovertemplate="%{z:.0f} dB<extra></extra>"))
+    t = np.linspace(0, 2 * np.pi, 121)
+    step = 2 if R <= 10000 else 4
+    for k in np.arange(step, R / 1000 + 0.01, step):
+        fig.add_trace(go.Scatter(x=k * np.sin(t), y=k * np.cos(t), mode="lines", hoverinfo="skip", showlegend=False,
+                                 line=dict(color="rgba(141,252,94,0.22)", width=1)))
+    fig.add_trace(go.Scatter(x=[0], y=[0], mode="markers", hoverinfo="skip", showlegend=False,
+                             marker=dict(symbol="triangle-up", size=10, color=C["amber"])))
+    # vérité : petits symboles discrets
+    for o in a["objects"]:
+        x, y = _xy(o["brg"], o["r"])
+        fig.add_trace(go.Scatter(x=[x], y=[y], mode="markers", showlegend=False,
+                                 marker=dict(symbol="cross-thin-open", size=9, color="rgba(255,255,255,0.7)",
+                                             line=dict(width=1.5)),
+                                 hovertemplate=f"vérité : {CLASSES[o['kind']]} · {o['snr']:.0f} dB<extra></extra>"))
+    for i, c in enumerate(a["cands"], 1):
+        x, y = _xy(c["brg"], c["r"])
+        k = c.get("pred")
+        col = CLASS_COLORS.get(k, "white") if k is not None else "white"
+        lab = f"{i}" + (f" · {CLASSES[k]}" if k is not None else "")
+        fig.add_trace(go.Scatter(x=[x], y=[y], mode="markers+text", text=[lab], textposition="top center",
+                                 textfont=dict(color=col, size=12), showlegend=False,
+                                 marker=dict(symbol="square-open", size=20, color=col, line=dict(width=2)),
+                                 hovertemplate=f"candidat {i} · {c['db']:.0f} dB<extra></extra>"))
+    lim = R / 1000 * 1.05
+    fig.update_xaxes(range=[-lim, lim], visible=False)
+    fig.update_yaxes(range=[-lim, lim], visible=False, scaleanchor="x", scaleratio=1)
+    _style(fig, height=470, margin=dict(l=5, r=5, t=34, b=5))
+    fig.update_layout(title=dict(text=f"① Étage 1 · CFAR : échos à plus de 12 dB (écran 0-{R / 1000:.0f} km)",
+                                 font=dict(size=12, color=C["text"]), x=0.02))
+    return fig
+
+
+def ia2_patches_figure(a):
+    """Étage 2 : vignette haute résolution de chaque candidat + probabilités par classe."""
+    from ml.objects import CLASSES
+    cands = a["cands"]
+    n = len(cands)
+    titles = []
+    for i, c in enumerate(cands, 1):
+        k = c.get("pred")
+        titles.append(f"{i} · " + (f"{CLASSES[k]} ({c['probs'][k] * 100:.0f} %)" if k is not None else f"{c['db']:.0f} dB"))
+    fig = make_subplots(rows=2, cols=n, row_heights=[0.68, 0.32], vertical_spacing=0.1, horizontal_spacing=0.03,
+                        subplot_titles=titles + [""] * n)
+    for i, c in enumerate(cands, 1):
+        fig.add_trace(go.Heatmap(z=np.clip(c["patch_db"], -5, 45), x=np.linspace(-128, 128, 64),
+                                 y=np.linspace(-16, 16, 32), colorscale=SONAR_GREEN, zmin=-3, zmax=30,
+                                 showscale=False, hovertemplate="%{x:.0f} m · %{y:.0f}° · %{z:.0f} dB<extra></extra>"),
+                      row=1, col=i)
+        if "probs" in c:
+            fig.add_trace(go.Bar(x=[s[:6] for s in CLASSES], y=c["probs"], showlegend=False,
+                                 marker_color=[CLASS_COLORS[j] for j in range(4)],
+                                 hovertemplate="%{x} : %{y:.2f}<extra></extra>"), row=2, col=i)
+            fig.update_yaxes(range=[0, 1], showticklabels=(i == 1), row=2, col=i)
+        fig.update_xaxes(showticklabels=False, row=1, col=i)
+        fig.update_yaxes(showticklabels=(i == 1), row=1, col=i)
+        fig.update_xaxes(tickfont=dict(size=9), row=2, col=i)
+    for an, c in zip(fig.layout.annotations, cands):
+        k = c.get("pred")
+        an.font = dict(size=11, color=CLASS_COLORS.get(k, C["text"]) if k is not None else C["text"])
+    _style(fig, height=360, margin=dict(l=40, r=10, t=30, b=30))
+    fig.update_layout(bargap=0.25)
+    return fig
