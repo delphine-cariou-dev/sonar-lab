@@ -24,11 +24,12 @@ from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia_figure, map_figure,
+                              train_examples_figure,
                               ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
-from ml.infer import analyse
+from ml.infer import analyse, train_examples
 from sonar_tp.audio import make_audio
 from sonar_tp.simulation import PingParams, run_ping, sonar_position
 from sonar_tp.physics import sound_speed_mackenzie
@@ -773,10 +774,17 @@ def ia_body(a):
         html.Div(className="ia-cards", children=cards),
         html.Div(className="hint pad", children=[
             html.B("Lire les images : "),
-            "c'est l'écran sonar « déroulé ». Horizontalement la distance depuis la frégate (0-8 km), "
-            "verticalement le relèvement (0° = nord, 90° = est, 270° = ouest) : chaque ligne est un faisceau. "
-            "La couleur indique de combien l'écho dépasse le bruit local (noir = bruit, blanc = écho fort)."]),
+            "ce sont des écrans sonar ronds, comme l'onglet « Écran PPI » : la frégate (triangle) au centre, le nord "
+            "en haut, un cercle tous les 2 km jusqu'à 8 km. La couleur indique de combien l'écho dépasse le bruit "
+            "local (noir = bruit, vert puis blanc = écho fort). Cercle bleu = le sous-marin, croix = leurres, "
+            "carré vert = l'écho le plus fort (le choix du CFAR)."]),
         dcc.Graph(figure=ia_figure(a), config={"displaylogo": False}),
+        *([html.Div(className="hint pad", children=[
+            html.B("Pour comparer, des images du jeu d'entraînement "),
+            "(même format, même dessin ; cercle rose = sous-marin). Le réseau n'a vu que ce genre d'images : "
+            "si l'écran analysé leur ressemble, sa réponse a un sens ; sinon, elle est hors distribution."]),
+           dcc.Graph(figure=train_examples_figure(a["examples"]), config={"displaylogo": False})]
+          if a.get("examples") else []),
         html.Div(className="hint pad", children=[
             html.P("Cercle bleu : sous-marin (vérité). Croix blanches : leurres. Carré vert : écho le plus fort "
                    "(ce que choisirait le CFAR). Grad-CAM (à droite) : en rouge, les zones qui ont fait monter le "
@@ -799,6 +807,7 @@ def do_ia(n, key, decoys, sub, levels=("on",)):
     if res is None:
         return no_update, no_update, "Lancez d'abord un ping."
     a = analyse(res, res["stamp"]["sub"], decoys=bool(decoys), seed=int(n or 0), train_levels=bool(levels))
+    a["examples"] = train_examples(a.get("ckpt"), n=4, seed=int(n or 0))
     a["ping"] = key
     ia_key = uuid.uuid4().hex
     IA[ia_key] = a

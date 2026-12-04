@@ -892,50 +892,97 @@ def tl_depth_figure(res, sub, ref=None, label_ref="référence"):
 
 
 # ---------------------------------------------------------------------------
-# Détection par IA : image vue par le réseau + Grad-CAM
+# Détection par IA : écrans ronds (image analysée, Grad-CAM, exemples d'entraînement)
 # ---------------------------------------------------------------------------
+def _disk_frame(fig, row, col, R=8.0):
+    """Cercles de distance tous les 2 km, frégate au centre, axes masqués, échelle égale."""
+    t = np.linspace(0, 2 * np.pi, 121)
+    for k in np.arange(2, R + 0.1, 2):
+        fig.add_trace(go.Scatter(x=k * np.sin(t), y=k * np.cos(t), mode="lines", hoverinfo="skip", showlegend=False,
+                                 line=dict(color="rgba(141,252,94,0.25)", width=1)), row=row, col=col)
+    fig.add_trace(go.Scatter(x=[0], y=[0], mode="markers", hoverinfo="skip", showlegend=False,
+                             marker=dict(symbol="triangle-up", size=10, color=C["amber"])), row=row, col=col)
+
+
+def _disk_axes(fig, n_cols, R=8.0):
+    for c in range(1, n_cols + 1):
+        sfx = "" if c == 1 else str(c)
+        fig.update_xaxes(range=[-R * 1.05, R * 1.05], visible=False, row=1, col=c)
+        fig.update_yaxes(range=[-R * 1.05, R * 1.05], visible=False, scaleanchor=f"x{sfx}", scaleratio=1,
+                         row=1, col=c)
+
+
 def ia_figure(a):
-    """a : résultat de ml.infer.analyse."""
-    img_db = np.clip(a["img_db"], -5, 35)
-    n_brg, n_rng = img_db.shape
-    r_km = (np.arange(n_rng) + 0.5) * 8.0 / n_rng
-    brg = (np.arange(n_brg) + 0.5) * 360.0 / n_brg
+    """a : résultat de ml.infer.analyse. Écran rond analysé + Grad-CAM, mêmes repères."""
+    from ml.viz import disk_axis_km, polar_to_xy_km, bins_to_xy_km, to_disk
+    ax = disk_axis_km()
+    img = to_disk(np.clip(a["img_db"], -5, 35))
     has_cam = a.get("cam") is not None
-    fig = make_subplots(rows=1, cols=2 if has_cam else 1, horizontal_spacing=0.06, shared_yaxes=True,
-                        subplot_titles=("Image analysée (RSB local, dB)",
-                                        "Grad-CAM : où le réseau a regardé") if has_cam
-                        else ("Image analysée (RSB local, dB)",))
-    fig.add_trace(go.Heatmap(x=r_km, y=brg, z=img_db, colorscale=SONAR_GREEN, zmin=-3, zmax=30,
-                             colorbar=dict(title=dict(text="dB", side="right"), thickness=10, len=0.8, x=0.46 if has_cam else 1.0),
-                             hovertemplate="%{x:.2f} km · %{y:.0f}°<br>%{z:.1f} dB<extra></extra>"), row=1, col=1)
+    n = 2 if has_cam else 1
+    fig = make_subplots(rows=1, cols=n, horizontal_spacing=0.04,
+                        subplot_titles=(("① Écran sonar analysé (frégate au centre, nord en haut)",
+                                         "② Grad-CAM : en rouge, ce qui a décidé le réseau") if has_cam
+                                        else ("① Écran sonar analysé (frégate au centre, nord en haut)",)))
+    fig.add_trace(go.Heatmap(x=ax, y=ax, z=img, colorscale=SONAR_GREEN, zmin=-3, zmax=30, hoverongaps=False,
+                             colorbar=dict(title=dict(text="dB au-dessus du bruit", side="right"), thickness=10,
+                                           len=0.75, x=1.02),
+                             hovertemplate="%{z:.0f} dB<extra></extra>"), row=1, col=1)
     if has_cam:
-        fig.add_trace(go.Heatmap(x=r_km, y=brg, z=img_db, colorscale="gray", zmin=-3, zmax=30, showscale=False,
+        fig.add_trace(go.Heatmap(x=ax, y=ax, z=img, colorscale="gray", zmin=-3, zmax=30, showscale=False,
                                  hoverinfo="skip"), row=1, col=2)
-        fig.add_trace(go.Heatmap(x=r_km, y=brg, z=a["cam"], zmin=0, zmax=1, showscale=False,
+        fig.add_trace(go.Heatmap(x=ax, y=ax, z=to_disk(a["cam"]), zmin=0, zmax=1, showscale=False,
+                                 hoverongaps=False,
                                  colorscale=[[0, "rgba(251,191,36,0)"], [0.35, "rgba(251,191,36,0.25)"],
                                              [1, "rgba(244,63,94,0.85)"]],
-                                 hovertemplate="%{x:.2f} km · %{y:.0f}°<br>importance %{z:.2f}<extra></extra>"),
-                      row=1, col=2)
+                                 hovertemplate="importance %{z:.2f}<extra></extra>"), row=1, col=2)
     t = a["truth"]
-    cols = [1, 2] if has_cam else [1]
-    for col in cols:
+    for col in range(1, n + 1):
+        _disk_frame(fig, 1, col)
         if t["in_image"]:
-            fig.add_trace(go.Scatter(x=[t["sub_r"] / 1000], y=[t["sub_brg"]], mode="markers", showlegend=False,
-                                     marker=dict(symbol="circle-open", size=20, color=C["cyan"], line=dict(width=2)),
-                                     hovertemplate="sous-marin (vérité)<extra></extra>"), row=1, col=col)
+            x0, y0 = polar_to_xy_km(t["sub_brg"], t["sub_r"])
+            fig.add_trace(go.Scatter(x=[x0], y=[y0], mode="markers+text", text=["sous-marin"],
+                                     textposition="top center", textfont=dict(color=C["cyan"], size=11),
+                                     marker=dict(symbol="circle-open", size=22, color=C["cyan"], line=dict(width=2)),
+                                     showlegend=False, hoverinfo="skip"), row=1, col=col)
         for d in t["decoys"]:
-            fig.add_trace(go.Scatter(x=[d["r"] / 1000], y=[d["brg"]], mode="markers", showlegend=False,
-                                     marker=dict(symbol="x-thin-open", size=13, color="white", line=dict(width=2)),
-                                     hovertemplate=f"{d['kind']} (leurre)<extra></extra>"), row=1, col=col)
+            x0, y0 = polar_to_xy_km(d["brg"], d["r"])
+            fig.add_trace(go.Scatter(x=[x0], y=[y0], mode="markers+text", text=[d["kind"]],
+                                     textposition="bottom center", textfont=dict(color="white", size=10),
+                                     marker=dict(symbol="x-thin-open", size=14, color="white", line=dict(width=2)),
+                                     showlegend=False, hoverinfo="skip"), row=1, col=col)
         c = a["cfar"]
-        fig.add_trace(go.Scatter(x=[r_km[c["rng_bin"]]], y=[brg[c["brg_bin"]]], mode="markers", showlegend=False,
-                                 marker=dict(symbol="square-open", size=16, color=C["lime"], line=dict(width=2)),
-                                 hovertemplate="maximum CFAR<extra></extra>"), row=1, col=col)
-    fig.update_yaxes(range=[0, 360], title_text="Relèvement (°)", row=1, col=1, dtick=45)
-    for col in cols:
-        fig.update_xaxes(range=[0, 8], title_text="Distance (km)", row=1, col=col)
+        x0, y0 = bins_to_xy_km(c["brg_bin"], c["rng_bin"])
+        fig.add_trace(go.Scatter(x=[x0], y=[y0], mode="markers", showlegend=False,
+                                 marker=dict(symbol="square-open", size=18, color=C["lime"], line=dict(width=2)),
+                                 hovertemplate="écho le plus fort (choix du CFAR)<extra></extra>"), row=1, col=col)
+    _disk_axes(fig, n)
     for an in fig.layout.annotations:
         an.font = dict(size=12, color=C["text"])
-    _style(fig, height=520, margin=dict(l=60, r=20, t=40, b=45))
-    fig.update_layout(showlegend=False)
+    _style(fig, height=520, margin=dict(l=10, r=70, t=40, b=10))
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False)
+    return fig
+
+
+def train_examples_figure(ex):
+    """ex : liste de dicts (db [N_BRG, N_RNG], present, brg_bin, rng_bin, n_false) tirés du jeu d'entraînement."""
+    from ml.viz import bins_to_xy_km, disk_axis_km, to_disk
+    ax = disk_axis_km(160)
+    titles = [("avec sous-marin" if e["present"] else "sans sous-marin") + f" · {e['n_false']} leurre(s)" for e in ex]
+    fig = make_subplots(rows=1, cols=len(ex), horizontal_spacing=0.02, subplot_titles=titles)
+    for i, e in enumerate(ex, start=1):
+        fig.add_trace(go.Heatmap(x=ax, y=ax, z=to_disk(e["db"], 160), colorscale=SONAR_GREEN, zmin=-3, zmax=30,
+                                 showscale=False, hoverinfo="skip"), row=1, col=i)
+        _disk_frame(fig, 1, i)
+        if e["present"] and e["brg_bin"] >= 0:
+            x0, y0 = bins_to_xy_km(e["brg_bin"], e["rng_bin"])
+            fig.add_trace(go.Scatter(x=[x0], y=[y0], mode="markers", hoverinfo="skip", showlegend=False,
+                                     marker=dict(symbol="circle-open", size=16, color="#fb7185", line=dict(width=2))),
+                          row=1, col=i)
+    _disk_axes(fig, len(ex))
+    for an in fig.layout.annotations:
+        an.font = dict(size=11, color=C["muted"])
+    _style(fig, height=250, margin=dict(l=5, r=5, t=30, b=5))
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False)
     return fig

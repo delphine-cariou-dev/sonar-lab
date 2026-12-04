@@ -142,3 +142,24 @@ def analyse(res, sub, decoys=True, seed=0, train_levels=True):
     thr_cnn, thr_cfar, src = thresholds(ckpt)
     out.update(prob=prob, cam=cam, val_auc=val_auc, thr_cnn=thr_cnn, thr_cfar=thr_cfar, thr_source=src)
     return out
+
+
+@lru_cache(maxsize=2)
+def _train_set(path_str, mtime):
+    d = np.load(path_str)
+    return d["X"], d["y"], d["brg_bin"], d["rng_bin"], d["n_false"]
+
+
+def train_examples(ckpt, n=4, seed=0):
+    """Quelques images du jeu d'entraînement du modèle (moitié avec sous-marin), en dB."""
+    if ckpt is None:
+        return []
+    path = Path(ckpt).parents[2] / "train" / "data.npz"
+    if not path.exists():
+        return []
+    X, y, bb, rb, nf = _train_set(str(path), path.stat().st_mtime)
+    rng = np.random.default_rng(seed)
+    pos, neg = np.nonzero(y == 1)[0], np.nonzero(y == 0)[0]
+    idx = list(rng.choice(pos, n // 2, replace=False)) + list(rng.choice(neg, n - n // 2, replace=False))
+    return [dict(db=np.asarray(X[i], dtype=float) * (DB_MAX - DB_MIN) + DB_MIN, present=int(y[i]),
+                 brg_bin=int(bb[i]), rng_bin=int(rb[i]), n_false=int(nf[i])) for i in idx]

@@ -75,25 +75,6 @@ def random_scene(env, rng):
     return None
 
 
-def preview(X, labels, path, n=16):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    k = min(n, len(X))
-    fig, axs = plt.subplots(2, k // 2, figsize=(2.2 * (k // 2), 5), facecolor="#0a1020")
-    for ax, x, lab in zip(axs.ravel(), X[:k], labels[:k]):
-        ax.imshow(np.asarray(x, dtype=float).T, origin="lower", aspect="auto", cmap="viridis", vmin=0, vmax=1)
-        t = ("SM" if lab["present"] else "—") + f" · {lab['n_false']} leurres"
-        ax.set_title(t, color="#22d3ee" if lab["present"] else "#94a3b8", fontsize=8)
-        if lab["present"] and lab["brg_bin"] >= 0:
-            ax.plot(lab["brg_bin"], lab["rng_bin"], "o", mfc="none", mec="#fb7185", ms=10)
-        ax.set_xticks([]); ax.set_yticks([])
-    fig.suptitle("Relèvement (horizontal) × distance (vertical) · RSB local", color="w", fontsize=9)
-    fig.tight_layout()
-    fig.savefig(path, dpi=90, facecolor=fig.get_facecolor())
-    plt.close(fig)
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", help="dossier de sortie (ex. data/ml/train)")
@@ -150,8 +131,8 @@ def main():
                 shape=[N_BRG, N_RNG], r_img_m=R_IMG, n=int(len(X)), positives=int(cols["present"].sum()),
                 axes="X[n, relèvement, distance], valeurs = (RSB_dB + 5) / 40 bornées à [0, 1]")
     (out / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-    preview(X, [dict(present=int(r["present"]), n_false=int(r["n_false"]), brg_bin=int(r["brg_bin"]),
-                     rng_bin=int(r["rng_bin"])) for r in rows], out / "apercu.png")
+    from ml.apercu import draw
+    draw(X, cols["present"], cols["brg_bin"], cols["rng_bin"], cols["n_false"], out / "apercu.png")
     print(f"✔ {len(X)} images ({meta['positives']} avec sous-marin) -> {out / 'data.npz'} "
           f"({(out / 'data.npz').stat().st_size / 1e6:.1f} Mo) en {time.time() - t0:.0f} s")
 
