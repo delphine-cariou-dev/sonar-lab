@@ -45,6 +45,7 @@ class PingParams:
     sonar: str = "coque"       # "coque" (sonar de coque) ou "remorque" (sonar remorqué à immersion variable)
     z_src: float = FRIGATE.immersion_sonar   # m, immersion de l'émetteur
     tow: float = 0.0           # m, longueur de remorque (corps remorqué derrière la frégate)
+    rmax_min: float = 0.0      # m, portée minimale de la coupe (ex. pour couvrir tout un écran PPI)
 
 
 def sonar_position(ship, tow):
@@ -77,7 +78,7 @@ def _ray_profile(env, ship, r, zb, lat_s, lon_s):
 def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     src = sonar_position(ship, p.tow)
     dist, brg = range_bearing(src["lat"], src["lon"], sub["lat"], sub["lon"])
-    rmax = max(dist * 1.25, dist + 2000.0, 4000.0)
+    rmax = max(dist * 1.25, dist + 2000.0, 4000.0, p.rmax_min)
     r_b, z_b, lat_s, lon_s = env.section(src["lat"], src["lon"], brg, rmax, n=700)
     z_b = np.maximum(z_b, 2.0)
     z, T, S = _ray_profile(env, src, r_b, z_b, lat_s, lon_s)
@@ -221,7 +222,7 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
         warnings=warnings,
         stamp=dict(ship=dict(ship), sub=dict(sub), source=src), params={**asdict(p), "z_src": z_src},
         geo=dict(dist=dist, bearing=brg, aspect=aspect_deg),
-        section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl, shadow=res.shadow),
+        section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl, shadow=res.shadow, tt=res.travel_time),
         rays=res.rays_plot, eigen=G, arrivals=arr_info,
         budget=dict(SL=p.SL, TL=tl_target, TS=TS, EL=EL, NL_spec=NL_spec, DI=DI, wind=wind, hs=hs,
                     B_eff=B_eff, **snr),

@@ -97,6 +97,11 @@ tests/             tests unitaires
 - [x] Sonar remorqué à immersion variable (VDS), comparaison avec le sonar de coque
 - [ ] Pour aller plus loin : réverbération, milieu dépendant de la distance, Doppler, formation de voies
 
+## Détection par apprentissage profond
+
+Voir [`ml/README.md`](ml/README.md) : génération de milliers d’images PPI simulées
+(sous-marin, épaves, bancs de poissons), petit CNN PyTorch, comparaison au CFAR.
+
 ## Références
 
 * R. J. Urick, *Principles of Underwater Sound*, 3ᵉ éd.
