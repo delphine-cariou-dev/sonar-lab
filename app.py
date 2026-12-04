@@ -362,17 +362,20 @@ app.layout = html.Div(className="app", children=[
                     html.Div(id="ia-msg", className="hint"),
                 ]),
             ], className="ship-card"),
-            card("Champ affiché", [
-                dcc.RadioItems(id="layer", options=[{"label": v["label"], "value": k} for k, v in LAYERS.items()],
-                               value="bathy", className="radio-pills"),
-                html.Div("T, S et célérité sont affichées à l'immersion du sous-marin.", className="hint"),
-            ]),
         ]),
         # ---------------- Zone principale ----------------
         html.Main(className="main", children=[
             html.Div(id="kpis", className="kpis"),
             html.Div(className="row", children=[
                 html.Div(className="panel grow", children=[
+                    html.Div(className="panel-head", children=[
+                        html.Div(className="map-layer", children=[
+                            html.Span("Champ affiché", className="field-label inline"),
+                            dcc.RadioItems(id="layer", value="bathy", className="radio-pills small", options=[
+                                {"label": v["label"], "value": k} for k, v in LAYERS.items()]),
+                        ]),
+                        html.Div("T, S et célérité : à l'immersion du sous-marin", className="hint"),
+                    ]),
                     dcc.Graph(id="map", config={"displaylogo": False, "scrollZoom": True,
                                                 "modeBarButtonsToRemove": ["select2d", "lasso2d"]}),
                 ]),
@@ -387,6 +390,7 @@ app.layout = html.Div(className="app", children=[
             dcc.Store(id="ping"),
             dcc.Store(id="ref"),
             dcc.Store(id="ia"),
+            html.Div(id="work-area", className="", children=[
             html.Div(className="panel", children=[
                 html.Div(className="panel-head", children=[
                     html.Div(id="ping-banner", className="banner"),
@@ -415,6 +419,8 @@ app.layout = html.Div(className="app", children=[
                     dcc.Tab(label="IA", value="ia", className="tab", selected_className="tab--sel"),
                 ]),
                 html.Div(id="res-body"),
+            ]),
+            html.Div(id="busy-msg", className="busy-msg"),
             ]),
             html.Div(className="panel", children=[dcc.Graph(id="profiles", config={"displaylogo": False})]),
             html.Div(className="panel method", children=[
@@ -605,11 +611,17 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
 @app.callback(
     Output("section", "figure"), Output("ping-banner", "children"), Output("res-body", "children"),
     Output("results", "style"),
+    Output("work-area", "className"), Output("ping-btn", "children"), Output("ia-btn", "children"),
     Input("ping", "data"), Input("sub", "data"), Input("ship", "data"), Input("source", "value"),
     Input("section-view", "value"), Input("res-tab", "value"), Input("section-zoom", "value"),
     Input("ref", "data"), Input("section-shadow", "value"), Input("ia", "data"),
 )
-def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, shadow_on=("on",), ia_key=None):
+def render_ping(*args, **kw):
+    """Affiche le ping, puis retire l'état « calcul en cours » posé au clic (callbacks côté navigateur)."""
+    return (*_render_ping(*args, **kw), "", "▶  PING", "🧠  Détection IA")
+
+
+def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, shadow_on=("on",), ia_key=None):
     env = get_env(source)
     res = PINGS.get(key) if key else None
     if res is None or res.get("env") != source or not same_geometry(res, ship, sub):
@@ -865,6 +877,32 @@ def toggle_panels(mode):
 
 
 # Lecture forcée côté navigateur : si la lecture automatique est bloquée, on le dit.
+# Retour immédiat au clic (sans attendre le serveur) : la zone de résultats est grisée,
+# un message indique que le calcul tourne, le bouton change de texte. render_ping remet tout en place.
+app.clientside_callback(
+    """
+    function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        return ['busy', '⏳  Calcul du ping…', 'Calcul du ping en cours (tracé de rayons, signal, CFAR)…'];
+    }
+    """,
+    Output("work-area", "className", allow_duplicate=True), Output("ping-btn", "children", allow_duplicate=True),
+    Output("busy-msg", "children", allow_duplicate=True),
+    Input("ping-btn", "n_clicks"), prevent_initial_call=True,
+)
+
+app.clientside_callback(
+    """
+    function(n, ping) {
+        if (!n || !ping) { return window.dash_clientside.no_update; }
+        return ['busy', '⏳  Analyse IA…', 'Analyse IA en cours (CFAR puis classification des vignettes)…'];
+    }
+    """,
+    Output("work-area", "className", allow_duplicate=True), Output("ia-btn", "children", allow_duplicate=True),
+    Output("busy-msg", "children", allow_duplicate=True),
+    Input("ia-btn", "n_clicks"), State("ping", "data"), prevent_initial_call=True,
+)
+
 app.clientside_callback(
     """
     function(children) {
