@@ -348,7 +348,10 @@ app.layout = html.Div(className="app", children=[
                     html.Div(id="ping-banner", className="banner"),
                     html.Div(className="head-right", children=[tip("section"), dcc.RadioItems(
                         id="section-view", value="tl", className="radio-pills small", options=[
-                        {"label": "Pertes TL", "value": "tl"}, {"label": "Rayons", "value": "rays"}])]),
+                        {"label": "Pertes TL", "value": "tl"}, {"label": "Rayons", "value": "rays"}]),
+                        dcc.RadioItems(id="section-zoom", value="full", className="radio-pills small", options=[
+                            {"label": "Colonne entière", "value": "full"}, {"label": "Zoom cible", "value": "zoom"}]),
+                    ]),
                 ]),
                 dcc.Loading(dcc.Graph(id="section", config={"displaylogo": False}), type="circle",
                             color="#fbbf24"),
@@ -516,9 +519,9 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source):
     Output("section", "figure"), Output("ping-banner", "children"), Output("res-body", "children"),
     Output("results", "style"),
     Input("ping", "data"), Input("sub", "data"), Input("ship", "data"), Input("source", "value"),
-    Input("section-view", "value"), Input("res-tab", "value"),
+    Input("section-view", "value"), Input("res-tab", "value"), Input("section-zoom", "value"),
 )
-def render_ping(key, sub, ship, source, view, tab):
+def render_ping(key, sub, ship, source, view, tab, zoom="full"):
     env = get_env(source)
     res = PINGS.get(key) if key else None
     if res is None or res.get("env") != source or not same_geometry(res, ship, sub):
@@ -529,7 +532,7 @@ def render_ping(key, sub, ship, source, view, tab):
         return fig, html.Span(msg, className="banner-muted"), None, {"display": "none"}
 
     b = res["budget"]
-    fig = ping_section_figure(res, sub, view)
+    fig = ping_section_figure(res, sub, view, zoom)
     ideal = res["ideal"]
     det = res["detections"]
     near = [d for d in det if abs(d["r_km"] - res["geo"]["dist"] / 1000) < 0.6]

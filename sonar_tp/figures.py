@@ -424,62 +424,82 @@ def _path_label(g):
     return " + ".join(parts)
 
 
-def ping_section_figure(res, sub, view="tl"):
-    """Coupe frégate -> sous-marin avec champ de pertes, rayons et trajets propres."""
+TL_SCALE = [[0.0, "#f8fafc"], [0.12, "#cffafe"], [0.30, "#67e8f9"], [0.50, "#0891b2"],
+            [0.72, "#164e63"], [0.88, "#0b2340"], [1.0, "#050b16"]]
+PATH_COLORS = ["#fbbf24", "#f472b6", "#a3e635", "#fb923c", "#c4b5fd", "#fde68a"]
+
+
+def ping_section_figure(res, sub, view="tl", zoom="full"):
+    """Coupe frégate -> sous-marin : pertes TL en bandes de 5 dB, trajets vers le sous-marin."""
     g = res["grid"]
     rk = g["r"] / 1000
     r_b, z_b = res["section"]["r"], res["section"]["zb"]
     zmax = float(g["z"][-1])
     dist = res["geo"]["dist"]
+    tl_t = res["budget"]["TL"]
+    if zoom == "zoom":
+        z_view = float(min(zmax, max(3 * sub["depth"], sub["depth"] + 150, 200)))
+    else:
+        z_view = zmax
+
     fig = go.Figure()
     if view == "tl":
-        tl = g["tl"]
-        fig.add_trace(go.Heatmap(
-            x=rk, y=g["z"], z=tl, zmin=40, zmax=float(np.clip(res["budget"]["TL"] + 20, 110, 180)),
-            colorscale="Turbo", reversescale=True,
-            zsmooth="best",
-            colorbar=dict(title=dict(text="TL (dB)", side="right"), thickness=10, len=0.8, outlinewidth=0),
+        hi = float(np.clip(5 * np.ceil((tl_t + 20) / 5), 100, 180))
+        fig.add_trace(go.Contour(
+            x=rk, y=g["z"], z=g["tl"], colorscale=TL_SCALE, zmin=40, zmax=hi,
+            contours=dict(start=40, end=hi, size=5, coloring="heatmap", showlabels=True,
+                          labelfont=dict(size=9, color="rgba(226,232,240,0.85)")),
+            line=dict(width=0.6, color="rgba(148,163,184,0.55)"), connectgaps=False,
+            colorbar=dict(title=dict(text="TL (dB)", side="right"), thickness=10, len=0.85,
+                          outlinewidth=0, dtick=10),
             hovertemplate="%{x:.2f} km · %{y:.0f} m<br>TL = %{z:.1f} dB<extra></extra>"))
     else:
         fig.add_shape(type="rect", x0=0, x1=rk[-1], y0=0, y1=zmax, fillcolor=C["water"], line_width=0,
                       layer="below")
-    # Éventail de rayons (fins)
-    xs, ys = [], []
-    for r, z, th, b in res["rays"]:
-        xs += list(r / 1000) + [None]
-        ys += list(z) + [None]
-    fig.add_trace(go.Scattergl(x=xs, y=ys, mode="lines", hoverinfo="skip", showlegend=False,
-                               line=dict(color="rgba(255,255,255,0.22)" if view == "tl"
-                                         else "rgba(125,211,252,0.35)", width=0.7)))
-    # Trajets propres vers le sous-marin
-    for i, ge in enumerate(res["eigen"][:6]):
-        pr, pz = ge["path"]
-        fig.add_trace(go.Scatter(
-            x=pr / 1000, y=pz, mode="lines", line=dict(color=EIGEN_COLORS[i % 8], width=2.4),
-            name=f"{_path_label(ge)} · TL {-10 * np.log10(ge['I']):.0f} dB",
-            hovertemplate=f"{_path_label(ge)}<br>départ {ge['theta0']:+.1f}°<br>"
-                          f"TL {-10 * np.log10(ge['I']):.1f} dB · {ge['tau']:.3f} s<extra></extra>"))
+        xs, ys = [], []
+        for r, z, th, b in res["rays"]:
+            xs += list(r / 1000) + [None]
+            ys += list(z) + [None]
+        fig.add_trace(go.Scattergl(x=xs, y=ys, mode="lines", hoverinfo="skip", showlegend=False,
+                                   line=dict(color="rgba(125,211,252,0.35)", width=0.7)))
     # Fond
     fig.add_trace(go.Scatter(
         x=np.concatenate([r_b / 1000, [r_b[-1] / 1000, 0]]), y=np.concatenate([z_b, [zmax * 1.3, zmax * 1.3]]),
         fill="toself", fillcolor=C["sediment"], line=dict(color="#a8835a", width=1.5), hoverinfo="skip",
         showlegend=False))
+    # Trajets vers le sous-marin : liseré sombre + couleur vive
+    for i, ge in enumerate(res["eigen"][:6]):
+        pr, pz = ge["path"]
+        col = PATH_COLORS[i % len(PATH_COLORS)]
+        fig.add_trace(go.Scatter(x=pr / 1000, y=pz, mode="lines", hoverinfo="skip", showlegend=False,
+                                 line=dict(color="rgba(2,6,23,0.85)", width=5)))
+        fig.add_trace(go.Scatter(
+            x=pr / 1000, y=pz, mode="lines", line=dict(color=col, width=2.4),
+            name=f"{_path_label(ge)} · TL {-10 * np.log10(ge['I']):.0f} dB",
+            hovertemplate=f"{_path_label(ge)}<br>départ {ge['theta0']:+.1f}°<br>"
+                          f"TL {-10 * np.log10(ge['I']):.1f} dB · {ge['tau']:.3f} s<extra></extra>"))
+    # Frégate (sonar) et sous-marin
     fig.add_trace(go.Scatter(
-        x=[0], y=[FRIGATE.immersion_sonar], mode="markers", showlegend=False,
-        marker=dict(symbol="triangle-down", size=15, color=C["amber"], line=dict(color="#020617", width=1)),
+        x=[0], y=[FRIGATE.immersion_sonar], mode="markers+text", text=["  sonar"], textposition="middle right",
+        textfont=dict(color=C["amber"], size=11), showlegend=False,
+        marker=dict(symbol="triangle-down", size=15, color=C["amber"], line=dict(color="#020617", width=1.5)),
         hovertemplate="Sonar de coque<extra></extra>"))
     fig.add_trace(go.Scatter(
-        x=[dist / 1000], y=[sub["depth"]], mode="markers", showlegend=False,
-        marker=dict(symbol="diamond-wide", size=16, color="white", line=dict(color=C["cyan"], width=2)),
-        hovertemplate=f"Sous-marin · TL {res['budget']['TL']:.1f} dB<extra></extra>"))
+        x=[dist / 1000], y=[sub["depth"]], mode="markers+text", showlegend=False,
+        text=[f"sous-marin · TL {tl_t:.0f} dB"], textposition="top center",
+        textfont=dict(color="white", size=12),
+        marker=dict(symbol="diamond-wide", size=18, color="#e11d48", line=dict(color="white", width=2)),
+        hovertemplate=f"Sous-marin · TL {tl_t:.1f} dB<extra></extra>"))
     fig.update_layout(
         title=dict(text=f"Propagation · {res['params']['f0'] / 1000:.1f} kHz · "
-                        f"TL au sous-marin {res['budget']['TL']:.1f} dB", x=0.01, font=dict(size=13)),
-        legend=dict(orientation="h", y=-0.22, x=0, yanchor="top", font=dict(size=11)))
-    fig.update_xaxes(range=[0, rk[-1]], title="Distance depuis la frégate (km)")
-    fig.update_yaxes(range=[zmax, -0.03 * zmax], title="Profondeur (m)")
-    _style(fig, height=440, margin=dict(l=60, r=15, t=36, b=40))
+                        f"TL au sous-marin {tl_t:.1f} dB", x=0.01, font=dict(size=13)),
+        legend=dict(orientation="h", y=-0.2, x=0, yanchor="top", font=dict(size=11)))
+    fig.update_xaxes(range=[0, rk[-1]], title="Distance depuis la frégate (km)", showgrid=False)
+    fig.update_yaxes(range=[z_view, -0.03 * z_view], title="Profondeur (m)", showgrid=False)
+    _style(fig, height=460, margin=dict(l=60, r=15, t=36, b=40))
     fig.update_layout(legend=dict(orientation="h", y=-0.2, x=0, yanchor="top"))
+    fig.update_xaxes(showgrid=False)
+    fig.update_yaxes(showgrid=False)
     return fig
 
 
@@ -647,7 +667,7 @@ def grid_zoom_figure(res, sub):
 
     fig = go.Figure()
     fig.add_trace(go.Heatmap(
-        x=g["r"][ir], y=g["z"][iz], z=g["tl"][np.ix_(iz, ir)], colorscale="Turbo", reversescale=True,
+        x=g["r"][ir], y=g["z"][iz], z=g["tl"][np.ix_(iz, ir)], colorscale=TL_SCALE,
         zsmooth=False, colorbar=dict(title=dict(text="TL (dB)", side="right"), thickness=10, len=0.8),
         hovertemplate="cellule centrée en r = %{x:.0f} m, z = %{y:.0f} m<br>TL = %{z:.1f} dB<extra></extra>"))
     # Lignes de la grille
@@ -667,7 +687,7 @@ def grid_zoom_figure(res, sub):
     for i, ge in enumerate(res["eigen"][:6]):
         pr, pz = ge["path"]
         fig.add_trace(go.Scatter(x=pr, y=pz, mode="lines+markers", marker=dict(size=4),
-                                 line=dict(color=EIGEN_COLORS[i % 8], width=2.2),
+                                 line=dict(color=PATH_COLORS[i % len(PATH_COLORS)], width=2.2),
                                  name=_path_label(ge), hoverinfo="skip"))
     # Fenêtre de collecte autour de la cible
     fig.add_shape(type="rect", x0=rt - m["wr"], x1=rt + m["wr"], y0=zt - m["wz"], y1=zt + m["wz"],
