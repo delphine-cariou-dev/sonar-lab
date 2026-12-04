@@ -123,7 +123,13 @@ def predict(img, ckpt):
     logit.sum().backward()
     w = f.grad.mean(dim=(2, 3), keepdim=True)
     cam = F.relu((w * f).sum(1, keepdim=True))
-    cam = F.interpolate(cam, size=(N_BRG, N_RNG), mode="bilinear", align_corners=False)[0, 0]
+    # Agrandissement en respectant la continuité 359° -> 0° : on recolle une rangée de chaque côté
+    # en relèvement (padding circulaire) avant l'interpolation, puis on recoupe.
+    h = cam.shape[2]
+    cam = torch.cat([cam[:, :, -1:], cam, cam[:, :, :1]], dim=2)
+    big = F.interpolate(cam, size=(N_BRG * (h + 2) // h, N_RNG), mode="bilinear", align_corners=False)
+    pad = (big.shape[2] - N_BRG) // 2
+    cam = big[0, 0, pad:pad + N_BRG]
     cam = cam.detach().cpu().numpy()
     cam = cam / cam.max() if cam.max() > 0 else cam
     return float(torch.sigmoid(logit).item()), cam, val_auc
