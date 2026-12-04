@@ -1,0 +1,118 @@
+"""
+Inférence du CNN sur le ping courant de l'interface.
+
+  1. le ping simulé est converti en image PPI polaire 128×128, exactement
+     comme à l'entraînement (ml.synth) ; on peut y ajouter des leurres ;
+  2. le CNN donne la probabilité « sous-marin présent » ;
+  3. Grad-CAM indique les zones de l'image qui ont pesé dans la décision :
+     gradient du score par rapport à la dernière carte de caractéristiques,
+     moyenné par canal (poids), combinaison pondérée des canaux, ReLU ;
+  4. la référence CFAR est appliquée à la même image (maximum du RSB local).
+
+Les seuils de décision viennent, s'ils existent, de l'évaluation sur le jeu de
+test (eval_test.json, seuil à Pfa = 5 %) ; sinon 0,5 pour le CNN.
+"""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from .synth import DB_MAX, DB_MIN, N_BRG, N_RNG, R_IMG, Scene, _school, _sub_scatterers, _wreck, render
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def find_checkpoint():
+    """Dernier best.pth entraîné (data/ml*/runs/*/best.pth), ou None."""
+    cands = sorted((ROOT / "data").glob("ml*/runs/*/best.pth"), key=lambda p: p.stat().st_mtime)
+    return cands[-1] if cands else None
+
+
+def thresholds(ckpt):
+    """Seuils CNN et CFAR à Pfa = 5 % lus dans l'évaluation la plus récente du modèle, si elle existe."""
+    evals = sorted(Path(ckpt).parent.glob("eval_*.json"), key=lambda p: p.stat().st_mtime)
+    for e in reversed(evals):
+        d = json.loads(e.read_text(encoding="utf-8"))["detecteurs"]
+        cnn = d.get("CNN", {}).get("seuil_a_pfa_0.05")
+        cfar = d.get("CFAR (max de l'image)", {}).get("seuil_a_pfa_0.05")
+        if cnn is not None:
+            return float(cnn), (float(cfar) if cfar is not None else None), e.name
+    return 0.5, None, None
+
+
+@lru_cache(maxsize=2)
+def _load(ckpt_str, mtime):
+    import torch
+    from .model import SonarCNN
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = SonarCNN().to(device)
+    state = torch.load(ckpt_str, map_location=device)
+    model.load_state_dict(state["state_dict"])
+    model.eval()
+    return model, device, float(state.get("val_auc", np.nan))
+
+
+def image_from_ping(res, sub, decoys=True, seed=0):
+    """Image normalisée [N_BRG, N_RNG] dans [0, 1] + vérité terrain (positions en cases)."""
+    rng = np.random.default_rng(seed)
+    scene = Scene(res, sub, rng)
+    pts = _sub_scatterers(scene, rng, 0.0)                 # niveaux physiques du ping (pas d'atténuation)
+    objs = []
+    if decoys:
+        for _ in range(rng.integers(1, 3)):
+            p, info = _wreck(scene, rng); pts += p; objs.append(info)
+        for _ in range(rng.integers(1, 3)):
+            p, info = _school(scene, rng); pts += p; objs.append(info)
+    img_db = render(scene, pts, rng)
+    img = np.clip((img_db - DB_MIN) / (DB_MAX - DB_MIN), 0, 1).astype(np.float32)
+    a0 = max(res["arrivals"], key=lambda a: a["level"]) if res["arrivals"] else None
+    truth = dict(sub_brg=res["geo"]["bearing"],
+                 sub_r=(1500.0 * a0["t"] / 2.0) if a0 else res["geo"]["dist"],
+                 in_image=bool(a0 and 1500.0 * a0["t"] / 2.0 < R_IMG),
+                 decoys=[dict(kind=o["kind"], brg=o["brg"] % 360, r=o["r"]) for o in objs])
+    return img, img_db, truth
+
+
+def predict(img, ckpt):
+    """Probabilité CNN + carte Grad-CAM [N_BRG, N_RNG] dans [0, 1]."""
+    import torch
+    import torch.nn.functional as F
+    model, device, val_auc = _load(str(ckpt), Path(ckpt).stat().st_mtime)
+    x = torch.from_numpy(img)[None, None].to(device)
+    f = model.features(x)
+    f.retain_grad()
+    g = torch.cat([f.amax(dim=(2, 3)), f.mean(dim=(2, 3))], 1)
+    logit = model.head(g).squeeze(1)
+    model.zero_grad()
+    logit.sum().backward()
+    w = f.grad.mean(dim=(2, 3), keepdim=True)
+    cam = F.relu((w * f).sum(1, keepdim=True))
+    cam = F.interpolate(cam, size=(N_BRG, N_RNG), mode="bilinear", align_corners=False)[0, 0]
+    cam = cam.detach().cpu().numpy()
+    cam = cam / cam.max() if cam.max() > 0 else cam
+    return float(torch.sigmoid(logit).item()), cam, val_auc
+
+
+def analyse(res, sub, decoys=True, seed=0):
+    """Analyse complète d'un ping. Retourne un dict (ou une erreur lisible)."""
+    ckpt = find_checkpoint()
+    img, img_db, truth = image_from_ping(res, sub, decoys, seed)
+    out = dict(img=img, img_db=img_db, truth=truth, ckpt=str(ckpt) if ckpt else None)
+    k = int(np.argmax(img_db))
+    out["cfar"] = dict(score=float(img.max()), max_db=float(img_db.max()),
+                       brg_bin=int(k // N_RNG), rng_bin=int(k % N_RNG))
+    if ckpt is None:
+        out["error"] = ("Aucun modèle entraîné trouvé (data/ml*/runs/*/best.pth). "
+                        "Lancez d'abord ml/generate.py puis ml/train.py.")
+        return out
+    try:
+        prob, cam, val_auc = predict(img, ckpt)
+    except ImportError:
+        out["error"] = "PyTorch n'est pas installé dans l'environnement qui lance l'appli."
+        return out
+    thr_cnn, thr_cfar, src = thresholds(ckpt)
+    out.update(prob=prob, cam=cam, val_auc=val_auc, thr_cnn=thr_cnn, thr_cfar=thr_cfar, thr_source=src)
+    return out

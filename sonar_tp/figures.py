@@ -889,3 +889,53 @@ def tl_depth_figure(res, sub, ref=None, label_ref="référence"):
     _style(fig, height=480, margin=dict(l=60, r=15, t=45, b=45))
     fig.update_layout(legend=dict(orientation="h", y=1.1, x=1, xanchor="right"))
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Détection par IA : image vue par le réseau + Grad-CAM
+# ---------------------------------------------------------------------------
+def ia_figure(a):
+    """a : résultat de ml.infer.analyse."""
+    img_db = np.clip(a["img_db"], -5, 35)
+    n_brg, n_rng = img_db.shape
+    r_km = (np.arange(n_rng) + 0.5) * 8.0 / n_rng
+    brg = (np.arange(n_brg) + 0.5) * 360.0 / n_brg
+    has_cam = a.get("cam") is not None
+    fig = make_subplots(rows=1, cols=2 if has_cam else 1, horizontal_spacing=0.06, shared_yaxes=True,
+                        subplot_titles=("Image analysée (RSB local, dB)",
+                                        "Grad-CAM : où le réseau a regardé") if has_cam
+                        else ("Image analysée (RSB local, dB)",))
+    fig.add_trace(go.Heatmap(x=r_km, y=brg, z=img_db, colorscale=SONAR_GREEN, zmin=-3, zmax=30,
+                             colorbar=dict(title=dict(text="dB", side="right"), thickness=10, len=0.8, x=0.46 if has_cam else 1.0),
+                             hovertemplate="%{x:.2f} km · %{y:.0f}°<br>%{z:.1f} dB<extra></extra>"), row=1, col=1)
+    if has_cam:
+        fig.add_trace(go.Heatmap(x=r_km, y=brg, z=img_db, colorscale="gray", zmin=-3, zmax=30, showscale=False,
+                                 hoverinfo="skip"), row=1, col=2)
+        fig.add_trace(go.Heatmap(x=r_km, y=brg, z=a["cam"], zmin=0, zmax=1, showscale=False,
+                                 colorscale=[[0, "rgba(251,191,36,0)"], [0.35, "rgba(251,191,36,0.25)"],
+                                             [1, "rgba(244,63,94,0.85)"]],
+                                 hovertemplate="%{x:.2f} km · %{y:.0f}°<br>importance %{z:.2f}<extra></extra>"),
+                      row=1, col=2)
+    t = a["truth"]
+    cols = [1, 2] if has_cam else [1]
+    for col in cols:
+        if t["in_image"]:
+            fig.add_trace(go.Scatter(x=[t["sub_r"] / 1000], y=[t["sub_brg"]], mode="markers", showlegend=False,
+                                     marker=dict(symbol="circle-open", size=20, color=C["cyan"], line=dict(width=2)),
+                                     hovertemplate="sous-marin (vérité)<extra></extra>"), row=1, col=col)
+        for d in t["decoys"]:
+            fig.add_trace(go.Scatter(x=[d["r"] / 1000], y=[d["brg"]], mode="markers", showlegend=False,
+                                     marker=dict(symbol="x-thin-open", size=13, color="white", line=dict(width=2)),
+                                     hovertemplate=f"{d['kind']} (leurre)<extra></extra>"), row=1, col=col)
+        c = a["cfar"]
+        fig.add_trace(go.Scatter(x=[r_km[c["rng_bin"]]], y=[brg[c["brg_bin"]]], mode="markers", showlegend=False,
+                                 marker=dict(symbol="square-open", size=16, color=C["lime"], line=dict(width=2)),
+                                 hovertemplate="maximum CFAR<extra></extra>"), row=1, col=col)
+    fig.update_yaxes(range=[0, 360], title_text="Relèvement (°)", row=1, col=1, dtick=45)
+    for col in cols:
+        fig.update_xaxes(range=[0, 8], title_text="Distance (km)", row=1, col=col)
+    for an in fig.layout.annotations:
+        an.font = dict(size=12, color=C["text"])
+    _style(fig, height=520, margin=dict(l=60, r=20, t=40, b=45))
+    fig.update_layout(showlegend=False)
+    return fig

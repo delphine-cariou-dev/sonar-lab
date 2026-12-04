@@ -260,6 +260,10 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
+    "ia": "Le ping courant est converti en image PPI polaire 128×128 (même format qu'à l'entraînement),\n"
+          "avec ou sans leurres. Le CNN entraîné (ml/train.py) donne la probabilité de présence ;\n"
+          "Grad-CAM montre les zones qui ont pesé dans sa décision.\n"
+          "Comparaison : le CFAR sur la même image ne regarde que l'écho le plus fort.",
     "shadow": "Zone d'ombre (grisé, contour pointillé) : eau qu'aucun rayon n'atteint\n"
               "sans avoir rebondi sur le fond (trajets directs et réfléchis en surface).\n"
               "Calculée par le tracé de rayons de ce ping : elle dépend du type de sonar,\n"

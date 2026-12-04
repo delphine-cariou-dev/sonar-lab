@@ -89,7 +89,9 @@ def main():
         _, _, auc = roc(s, y)
         r = dict(auc=auc)
         for pfa in (0.1, 0.05, 0.01):
-            r[f"pd_a_pfa_{pfa}"] = pd_at_pfa(s, y, pfa)[0]
+            pd, thr = pd_at_pfa(s, y, pfa)
+            r[f"pd_a_pfa_{pfa}"] = pd
+            r[f"seuil_a_pfa_{pfa}"] = float(thr)
         # robustesse aux leurres : AUC sur les images sans / avec leurres
         for lab, m in (("sans_leurre", n_false == 0), ("avec_leurres", n_false > 0)):
             if (y[m] == 1).any() and (y[m] == 0).any():

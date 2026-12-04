@@ -23,11 +23,12 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
-from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, map_figure, ping_budget_figure,
-                              tl_depth_figure,
+from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia_figure, map_figure,
+                              ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
+from ml.infer import analyse
 from sonar_tp.audio import make_audio
 from sonar_tp.simulation import PingParams, run_ping, sonar_position
 from sonar_tp.physics import sound_speed_mackenzie
@@ -351,6 +352,13 @@ app.layout = html.Div(className="app", children=[
                     html.Button("Effacer", id="ref-clear", className="chip"),
                 ]),
                 html.Div(id="ref-msg", className="hint"),
+                html.Div(className="ia-box", children=[
+                    html.Div(["Détection par IA", tip("ia")], className="ia-title"),
+                    dcc.Checklist(id="ia-decoys", value=["on"], className="checks", options=[
+                        {"label": "Ajouter des leurres (épaves, bancs de poissons)", "value": "on"}]),
+                    html.Button("🧠  Détection IA", id="ia-btn", className="ia-btn"),
+                    html.Div(id="ia-msg", className="hint"),
+                ]),
             ], className="ship-card"),
             card("Champ affiché", [
                 dcc.RadioItems(id="layer", options=[{"label": v["label"], "value": k} for k, v in LAYERS.items()],
@@ -376,6 +384,7 @@ app.layout = html.Div(className="app", children=[
             ]),
             dcc.Store(id="ping"),
             dcc.Store(id="ref"),
+            dcc.Store(id="ia"),
             html.Div(className="panel", children=[
                 html.Div(className="panel-head", children=[
                     html.Div(id="ping-banner", className="banner"),
@@ -401,6 +410,7 @@ app.layout = html.Div(className="app", children=[
                             selected_className="tab--sel"),
                     dcc.Tab(label="Trajets", value="paths", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Comparaison", value="compare", className="tab", selected_className="tab--sel"),
+                    dcc.Tab(label="IA", value="ia", className="tab", selected_className="tab--sel"),
                 ]),
                 html.Div(id="res-body"),
             ]),
@@ -595,9 +605,9 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
     Output("results", "style"),
     Input("ping", "data"), Input("sub", "data"), Input("ship", "data"), Input("source", "value"),
     Input("section-view", "value"), Input("res-tab", "value"), Input("section-zoom", "value"),
-    Input("ref", "data"), Input("section-shadow", "value"),
+    Input("ref", "data"), Input("section-shadow", "value"), Input("ia", "data"),
 )
-def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, shadow_on=("on",)):
+def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, shadow_on=("on",), ia_key=None):
     env = get_env(source)
     res = PINGS.get(key) if key else None
     if res is None or res.get("env") != source or not same_geometry(res, ship, sub):
@@ -692,6 +702,9 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, sh
                 html.P("Si une référence est figée, elle apparaît en pointillés gris."),
             ])]),
         ])
+    elif tab == "ia":
+        a = IA.get(ia_key) if ia_key else None
+        body = ia_body(a if a is not None and a.get("ping") == key else None)
     elif tab == "compare":
         body = compare_body(PINGS.get(ref_key) if ref_key else None, res, sub)
     elif tab == "paths":
@@ -705,6 +718,78 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, sh
     else:
         body = dcc.Graph(figure=ping_signal_figure(res), config={"displaylogo": False})
     return fig, banner, body, {}
+
+
+IA: "OrderedDict[str, dict]" = OrderedDict()
+
+
+def ia_body(a):
+    if a is None:
+        return html.Div(className="paths hint", children="Lancez un ping, puis cliquez sur « 🧠 Détection IA ».")
+    t = a["truth"]
+    cards = []
+    if "error" in a:
+        cards.append(html.Div(a["error"], className="warn-line"))
+    else:
+        p, thr = a["prob"], a["thr_cnn"]
+        det = p >= thr
+        cards.append(html.Div(className="ia-verdict", children=[
+            html.Div("CNN", className="kpi-label"),
+            html.Div(f"{p * 100:.0f} %", className="ia-prob " + ("good" if det else "bad")),
+            html.Div(className="gauge", children=[html.Div(style={"width": f"{p * 100:.0f}%"},
+                                                           className="gauge-fill " + ("good" if det else "bad")),
+                                                  html.Div(style={"left": f"{thr * 100:.0f}%"}, className="gauge-thr")]),
+            html.Div(("Sous-marin détecté" if det else "Pas de sous-marin") + f" (seuil {thr:.2f})",
+                     className="ia-text"),
+        ]))
+    c = a["cfar"]
+    if a.get("thr_cfar") is not None:
+        cdet = c["score"] > a["thr_cfar"]
+        cfar_txt = (f"Écho le plus fort : {c['max_db']:.1f} dB → "
+                    + ("« détection »" if cdet else "rien") + " au seuil Pfa 5 %")
+    else:
+        cfar_txt = f"Écho le plus fort de l'image : {c['max_db']:.1f} dB au-dessus du bruit local"
+    cards.append(html.Div(className="ia-verdict", children=[
+        html.Div("Référence CFAR", className="kpi-label"), html.Div(cfar_txt, className="ia-text"),
+        html.Div("Le CFAR ne sait pas si l'écho le plus fort est le sous-marin ou un leurre "
+                 "(carré vert sur l'image).", className="hint")]))
+    info = [f"Leurres ajoutés : {len(t['decoys'])}",
+            "Sous-marin dans l'image : " + ("oui" if t["in_image"] else "non (au-delà de 8 km)")]
+    if a.get("ckpt"):
+        info.append(f"Modèle : {Path(a['ckpt']).parent.name} · AUC validation {a.get('val_auc', float('nan')):.3f}")
+        info.append("Seuil : " + (f"Pfa 5 % ({a['thr_source']})" if a.get("thr_source") else "0,5 (pas encore d'évaluation)"))
+    cards.append(html.Div(className="ia-verdict", children=[html.Div("Contexte", className="kpi-label"),
+                                                            *[html.Div(i, className="ia-text small") for i in info]]))
+    return html.Div(children=[
+        html.Div(className="ia-cards", children=cards),
+        dcc.Graph(figure=ia_figure(a), config={"displaylogo": False}),
+        html.Div(className="hint pad", children=[
+            html.P("Cercle bleu : sous-marin (vérité). Croix blanches : leurres. Carré vert : écho le plus fort "
+                   "(ce que choisirait le CFAR). Grad-CAM (à droite) : en rouge, les zones qui ont fait monter le "
+                   "score du réseau. Si elles tombent sur le sous-marin, le réseau a « regardé au bon endroit »."),
+            html.P("Attention : un ping de l'interface peut sortir de la plage vue à l'entraînement (RSB 16-36 dB). "
+                   "Un écho beaucoup plus fort ou plus faible est hors distribution : le réseau peut s'y tromper."),
+        ]),
+    ])
+
+
+@app.callback(
+    Output("ia", "data"), Output("res-tab", "value"), Output("ia-msg", "children"),
+    Input("ia-btn", "n_clicks"), State("ping", "data"), State("ia-decoys", "value"), State("sub", "data"),
+    prevent_initial_call=True,
+)
+def do_ia(n, key, decoys, sub):
+    res = PINGS.get(key) if key else None
+    if res is None:
+        return no_update, no_update, "Lancez d'abord un ping."
+    a = analyse(res, res["stamp"]["sub"], decoys=bool(decoys), seed=int(n or 0))
+    a["ping"] = key
+    ia_key = uuid.uuid4().hex
+    IA[ia_key] = a
+    while len(IA) > 4:
+        IA.popitem(last=False)
+    msg = a.get("error", "") or f"Probabilité CNN : {a['prob'] * 100:.0f} %"
+    return ia_key, "ia", msg
 
 
 def compare_body(ref, cur, sub):
