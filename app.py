@@ -255,22 +255,47 @@ app.layout = html.Div(className="app", children=[
                 ]),
                 html.Div("Choisissez l'objet, puis cliquez sur la carte.", className="hint"),
                 html.Div(id="click-msg", className="msg"),
+                # Réglages du sous-marin (affichés quand « Sous-marin » est choisi)
+                html.Div(id="sub-panel", className="obj-panel sub", children=[
+                    html.Div(id="pos", className="pos"),
+                    html.Div(className="grid2", children=[
+                        html.Div([html.Label("Immersion (m)", htmlFor="depth", className="field-label"),
+                                  dcc.Input(id="depth", type="number", value=SUB0["depth"], min=0, step=1,
+                                            debounce=True, className="field")]),
+                        html.Div([html.Label("Cap (°)", htmlFor="heading", className="field-label"),
+                                  dcc.Input(id="heading", type="number", value=SUB0["heading"], min=0, max=359,
+                                            step=1, debounce=True, className="field")]),
+                    ]),
+                    html.Div(className="chips", children=[
+                        html.Button("Surface", id="p-surf", className="chip"),
+                        html.Button("Périscope", id="p-peri", className="chip"),
+                        html.Button("Sous la couche", id="p-layer", className="chip"),
+                        html.Button("Près du fond", id="p-bottom", className="chip"),
+                    ]),
+                    html.Div(id="msg", className="msg"),
+                    html.Div(className="spec", children=[
+                        html.Span(f"Longueur {SUB.longueur:.0f} m"), html.Span(f"Diamètre {SUB.diametre:.0f} m"),
+                        html.Span(f"Kiosque {SUB.kiosque_haut:.1f} m"),
+                        html.Span(f"Garde au fond {SUB.marge_fond:.0f} m"),
+                    ]),
+                ]),
+                # Réglages de la frégate (affichés quand « Frégate » est choisie)
+                html.Div(id="ship-panel", className="obj-panel ship", style={"display": "none"}, children=[
+                    html.Div(id="ship-pos", className="pos amber"),
+                    html.Label("Cap (°)", htmlFor="ship-heading", className="field-label"),
+                    dcc.Input(id="ship-heading", type="number", value=round(SHIP0["heading"]), min=0, max=359,
+                              step=1, debounce=True, className="field amber"),
+                    html.Div(className="chips", children=[
+                        html.Button("Cap sur le sous-marin", id="ship-aim", className="chip"),
+                    ]),
+                    html.Div(className="spec", children=[
+                        html.Span(f"Longueur {FRIGATE.longueur:.0f} m"),
+                        html.Span(f"Tirant d'eau {FRIGATE.tirant_eau:.1f} m"),
+                        html.Span(f"Antenne à {FRIGATE.immersion_sonar:.0f} m"),
+                        html.Span("Dôme sous l'étrave"),
+                    ]),
+                ]),
             ]),
-            card("Frégate · sonar de coque", [
-                html.Div(id="ship-pos", className="pos amber"),
-                html.Label("Cap (°)", htmlFor="ship-heading", className="field-label"),
-                dcc.Input(id="ship-heading", type="number", value=round(SHIP0["heading"]), min=0, max=359,
-                          step=1, debounce=True, className="field amber"),
-                html.Div(className="chips", children=[
-                    html.Button("Cap sur le sous-marin", id="ship-aim", className="chip"),
-                ]),
-                html.Div(className="spec", children=[
-                    html.Span(f"Longueur {FRIGATE.longueur:.0f} m"),
-                    html.Span(f"Tirant d'eau {FRIGATE.tirant_eau:.1f} m"),
-                    html.Span(f"Antenne à {FRIGATE.immersion_sonar:.0f} m"),
-                    html.Span("Dôme sous l'étrave"),
-                ]),
-            ], className="ship-card"),
             card("Sonar · émission", [
                 html.Label(["Type de sonar", tip("sonar")], className="field-label"),
                 dcc.RadioItems(id="sonar-type", value="coque", className="radio-seg amber-seg", options=[
@@ -326,27 +351,6 @@ app.layout = html.Div(className="app", children=[
                 ]),
                 html.Div(id="ref-msg", className="hint"),
             ], className="ship-card"),
-            card("Sous-marin", [
-                html.Div(id="pos", className="pos"),
-                html.Label("Immersion de l'axe (m)", htmlFor="depth", className="field-label"),
-                dcc.Input(id="depth", type="number", value=SUB0["depth"], min=0, step=1,
-                          debounce=True, className="field"),
-                html.Div(className="chips", children=[
-                    html.Button("Surface", id="p-surf", className="chip"),
-                    html.Button("Périscope", id="p-peri", className="chip"),
-                    html.Button("Sous la couche / thermocline", id="p-layer", className="chip"),
-                    html.Button("Près du fond", id="p-bottom", className="chip"),
-                ]),
-                html.Label("Cap (°)", htmlFor="heading", className="field-label"),
-                dcc.Input(id="heading", type="number", value=SUB0["heading"], min=0, max=359, step=1,
-                          debounce=True, className="field"),
-                html.Div(id="msg", className="msg"),
-                html.Div(className="spec", children=[
-                    html.Span(f"Longueur {SUB.longueur:.0f} m"), html.Span(f"Diamètre {SUB.diametre:.0f} m"),
-                    html.Span(f"Kiosque {SUB.kiosque_haut:.1f} m"),
-                    html.Span(f"Garde au fond {SUB.marge_fond:.0f} m"),
-                ]),
-            ]),
             card("Champ affiché", [
                 dcc.RadioItems(id="layer", options=[{"label": v["label"], "value": k} for k, v in LAYERS.items()],
                                value="bathy", className="radio-pills"),
@@ -714,6 +718,12 @@ def compare_body(ref, cur, sub):
         dcc.Graph(figure=compare_figure(ref, cur, lab_r, lab_c, sub["depth"]), config={"displaylogo": False}),
         html.Div(className="paths", children=[html.Table(className="table", children=[head, *trs]), *warn]),
     ])
+
+
+@app.callback(Output("sub-panel", "style"), Output("ship-panel", "style"), Input("mode", "value"))
+def toggle_panels(mode):
+    hide = {"display": "none"}
+    return (hide, {}) if mode == "ship" else ({}, hide)
 
 
 # Lecture forcée côté navigateur : si la lecture automatique est bloquée, on le dit.

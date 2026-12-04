@@ -242,3 +242,12 @@ input[type="radio"] { accent-color: var(--cyan); }
 .step.last { border-color: rgba(163, 230, 53, 0.35); }
 .audio { margin-top: 8px; }
 .audio-player { width: 100%; height: 34px; filter: invert(0.88) hue-rotate(180deg); }
+
+/* ---------- Carte « Placer sur la carte » : réglages de l'objet choisi ---------- */
+.radio-seg label { color: var(--muted); }
+.radio-seg label:hover { color: var(--text); background: rgba(148,163,184,0.06); }
+.obj-panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.obj-panel .pos { margin-bottom: 2px; }
+.obj-panel .field-label { margin-top: 10px; }
+.obj-panel .chips { margin-top: 10px; }
+.obj-panel .spec { font-size: 11.5px; opacity: 0.85; }
