@@ -25,8 +25,10 @@ symétrie cylindrique autour de la verticale de la source.
 Le sonar émet un **éventail de rayons** de $-85°$ à $+85°$. Chaque rayon suit les équations de
 l'acoustique géométrique (forme utilisée par BELLHOP), en abscisse curviligne $s$ :
 
-$$\frac{dr}{ds} = c\,\xi,\qquad \frac{dz}{ds} = c\,\zeta,\qquad
-\frac{d\xi}{ds} = 0,\qquad \frac{d\zeta}{ds} = -\frac{1}{c^2}\frac{dc}{dz}$$
+$$
+\frac{dr}{ds} = c\,\xi,\qquad \frac{dz}{ds} = c\,\zeta,\qquad
+\frac{d\xi}{ds} = 0,\qquad \frac{d\zeta}{ds} = -\frac{1}{c^2}\frac{dc}{dz}
+$$
 
 avec $\xi = \cos\theta / c$ et $\zeta = \sin\theta / c$. La conservation de $\xi$ est la **loi de
 Snell-Descartes** : $\cos\theta / c = \text{cte}$. Un rayon se courbe donc toujours **vers les
@@ -37,7 +39,9 @@ s'accumule par $d\tau = ds / c$.
 Chaque rayon transporte une **fraction de la puissance émise**, pondérée par le diagramme vertical du sonar
 $B(\theta)$ (gaussien, $-3$ dB à $\pm$ ouverture/2, lobes secondaires à $-25$ dB) :
 
-$$E_0 = B(\theta_0)\,\frac{\cos\theta_0\,\Delta\theta}{2}$$
+$$
+E_0 = B(\theta_0)\,\frac{\cos\theta_0\,\Delta\theta}{2}
+$$
 
 #### 3. La grille de pertes (TL)
 
@@ -45,13 +49,17 @@ Le champ de pertes est calculé sur une **grille régulière** de $N_r \times N_
 $(\Delta r, \Delta z)$ dans la coupe. Méthode du **comptage de rayons (densité d'énergie)** : chaque pas de
 chaque rayon dépose son énergie $E\,\Delta s$ dans la cellule qu'il traverse :
 
-$$H_{ij} = \sum_{\text{pas dans la cellule } (i,j)} E\,\Delta s$$
+$$
+H_{ij} = \sum_{\text{pas dans la cellule } (i,j)} E\,\Delta s
+$$
 
 Une cellule à la distance $r$ représente en réalité un **anneau** de volume $2\pi r\,\Delta r\,\Delta z$
 (symétrie cylindrique). L'intensité relative à celle mesurée à 1 m dans l'axe vaut :
 
-$$\frac{I}{I_0}(r,z) = \frac{2\,H}{r\,\Delta r\,\Delta z}
-\qquad\Longrightarrow\qquad TL = -10\log_{10}\frac{I}{I_0}$$
+$$
+\frac{I}{I_0}(r,z) = \frac{2\,H}{r\,\Delta r\,\Delta z}
+\qquad\Longrightarrow\qquad TL = -10\log_{10}\frac{I}{I_0}
+$$
 
 La grille est ensuite **lissée** (filtre gaussien, $\sigma$ = 1,2 cellule) pour atténuer le bruit
 d'échantillonnage dû au nombre fini de rayons. Contrôle : en milieu isocélère sans fond, on retrouve
@@ -73,17 +81,20 @@ INTERFACES = r"""
 
 L'eau de mer absorbe le son par relaxation chimique (acide borique, sulfate de magnésium) et par viscosité :
 
-$$\alpha = \frac{A_1 P_1 f_1 f^2}{f_1^2 + f^2} + \frac{A_2 P_2 f_2 f^2}{f_2^2 + f^2} + A_3 P_3 f^2
-\quad\text{(dB/km, } f \text{ en kHz)}$$
+$$
+\alpha = \frac{A_1 P_1 f_1 f^2}{f_1^2 + f^2} + \frac{A_2 P_2 f_2 f^2}{f_2^2 + f^2} + A_3 P_3 f^2
+\quad\text{(dB/km, } f \text{ en kHz)}
+$$
 
-les coefficients dépendant de $T$, $S$, $z$ et du pH. Le long d'un rayon : $E \leftarrow E\cdot
-10^{-\alpha\,\Delta s/10}$. Ordre de grandeur : ~0,06 dB/km à 1 kHz, ~0,4 dB/km à 7 kHz, ~3 dB/km à 30 kHz.
+les coefficients dépendant de $T$, $S$, $z$ et du pH. Le long d'un rayon : $E \leftarrow E\cdot 10^{-\alpha\,\Delta s/10}$. Ordre de grandeur : ~0,06 dB/km à 1 kHz, ~0,4 dB/km à 7 kHz, ~3 dB/km à 30 kHz.
 C'est la raison pour laquelle **la portée diminue quand la fréquence augmente**.
 
 #### Célérité (Mackenzie, 1981)
 
-$$c = 1448{,}96 + 4{,}591\,T - 5{,}304\cdot10^{-2}T^2 + 2{,}374\cdot10^{-4}T^3 + 1{,}340\,(S-35)
-+ 1{,}630\cdot10^{-2}z + 1{,}675\cdot10^{-7}z^2 - 1{,}025\cdot10^{-2}\,T(S-35) - 7{,}139\cdot10^{-13}\,T z^3$$
+$$
+c = 1448{,}96 + 4{,}591\,T - 5{,}304\cdot10^{-2}T^2 + 2{,}374\cdot10^{-4}T^3 + 1{,}340\,(S-35)
++ 1{,}630\cdot10^{-2}z + 1{,}675\cdot10^{-7}z^2 - 1{,}025\cdot10^{-2}\,T(S-35) - 7{,}139\cdot10^{-13}\,T z^3
+$$
 
 Sensibilités : environ $+3$ à $+4$ m/s par °C, $+1{,}3$ m/s par psu, $+1{,}6$ m/s par 100 m.
 **La température domine** près de la surface, **la pression** en profondeur.
@@ -93,7 +104,9 @@ Sensibilités : environ $+3$ à $+4$ m/s par °C, $+1{,}3$ m/s par psu, $+1{,}6$
 Réflexion spéculaire $\theta \to -\theta$, avec une perte d'énergie liée à la rugosité (modèle de
 Kirchhoff/Eckart), où $\sigma = H_s/4$ est l'écart-type de l'élévation de la surface :
 
-$$|R_{coh}|^2 = \exp\!\left(-4k^2\sigma^2\sin^2\theta\right),\qquad k = \frac{2\pi f}{c}$$
+$$
+|R_{coh}|^2 = \exp\!\left(-4k^2\sigma^2\sin^2\theta\right),\qquad k = \frac{2\pi f}{c}
+$$
 
 Une fraction $\eta = 0{,}5$ de l'énergie diffusée est supposée rester dans le guide :
 $|R|^2 = |R_{coh}|^2 + \eta\,(1 - |R_{coh}|^2)$. Le **paramètre de Rayleigh** $P = 2k\sigma\sin\theta$ dit si
@@ -104,12 +117,16 @@ la surface est « lisse » ($P \ll 1$) ou « rugueuse » ($P \gg 1$). Case non c
 Réflexion sur le fond incliné : le vecteur directeur $\mathbf t$ du rayon est réfléchi par rapport à la
 normale locale $\mathbf n$ :
 
-$$\mathbf t' = \mathbf t - 2(\mathbf t\cdot\mathbf n)\,\mathbf n$$
+$$
+\mathbf t' = \mathbf t - 2(\mathbf t\cdot\mathbf n)\,\mathbf n
+$$
 
 La perte dépend de l'angle rasant $\theta$, du contraste de densité $m = \rho_2/\rho_1$ et d'indice
 $n = c_1/c_2$ (complexe pour tenir compte de l'atténuation du sédiment) :
 
-$$R(\theta) = \frac{m\sin\theta - \sqrt{n^2 - \cos^2\theta}}{m\sin\theta + \sqrt{n^2 - \cos^2\theta}}$$
+$$
+R(\theta) = \frac{m\sin\theta - \sqrt{n^2 - \cos^2\theta}}{m\sin\theta + \sqrt{n^2 - \cos^2\theta}}
+$$
 
 Sédiment par défaut : sable ($c_2$ = 1700 m/s, $\rho_2$ = 1,95, 0,8 dB/λ). En dessous de l'**angle
 critique** $\theta_c = \arccos(c_1/c_2) \approx 28°$, la réflexion est presque totale.
@@ -120,11 +137,15 @@ SIGNAL = r"""
 
 Chaque écho combine une famille de trajets à l'aller ($k$) et une au retour ($l$) :
 
-$$P_{kl} = SL\cdot I_k\cdot I_l\cdot TS,\qquad t_{kl} = \tau_k + \tau_l$$
+$$
+P_{kl} = SL\cdot I_k\cdot I_l\cdot TS,\qquad t_{kl} = \tau_k + \tau_l
+$$
 
 en grandeurs linéaires. En dB, en sommant toutes les familles, on retrouve l'**équation du sonar actif** :
 
-$$EL = SL - 2\,TL + TS$$
+$$
+EL = SL - 2\,TL + TS
+$$
 
 L'**index de cible** générique du sous-marin dépend de l'aspect $a$ (0° = vu de l'avant) :
 $TS(a) = 10 + 15\,|\sin a|$ dB, soit environ +10 dB par l'avant ou l'arrière et +25 dB par le travers
@@ -138,7 +159,9 @@ bande utile compte ($f_e \ge 4B$). Impulsions :
 * **CW** : $s(t) = 1$ sur une durée $T$ (bande $\approx 1/T$) ;
 * **LFM** : $s(t) = e^{\,j\pi (B/T)\,t^2}$ (balayage linéaire de la fréquence sur la bande $B$).
 
-$$x(t) = \sum_{k,l} \sqrt{P_{kl}}\;e^{j\varphi_{kl}}\;s(t - t_{kl}) \;+\; n(t)$$
+$$
+x(t) = \sum_{k,l} \sqrt{P_{kl}}\;e^{j\varphi_{kl}}\;s(t - t_{kl}) \;+\; n(t)
+$$
 
 avec des phases $\varphi_{kl}$ aléatoires (sommation incohérente) et $n(t)$ un bruit complexe gaussien.
 
@@ -146,7 +169,9 @@ avec des phases $\varphi_{kl}$ aléatoires (sommation incohérente) et $n(t)$ un
 
 On corrèle le signal reçu avec la réplique de l'impulsion émise :
 
-$$y(t) = \frac{1}{E_s}\int x(u)\,s^*(u - t)\,du,\qquad E_s = \int |s|^2$$
+$$
+y(t) = \frac{1}{E_s}\int x(u)\,s^*(u - t)\,du,\qquad E_s = \int |s|^2
+$$
 
 La normalisation fait ressortir un écho d'amplitude $A$ avec l'amplitude $A$ au pic. Le gain en rapport
 signal/bruit vaut $10\log_{10}(B\,T)$ (nul en CW, environ 27 dB pour une LFM de 1 kHz et 500 ms). La
@@ -158,15 +183,21 @@ BRUIT = r"""
 
 Densités spectrales en dB re 1 µPa²/Hz, $f$ en kHz, $w$ vitesse du vent en m/s, $s$ activité du trafic :
 
-$$N_{turb} = 17 - 30\log f,\qquad N_{trafic} = 40 + 20(s - 0{,}5) + 26\log f - 60\log(f + 0{,}03)$$
-$$N_{vent} = 50 + 7{,}5\sqrt{w} + 20\log f - 40\log(f + 0{,}4),\qquad N_{therm} = -15 + 20\log f$$
+$$
+N_{turb} = 17 - 30\log f,\qquad N_{trafic} = 40 + 20(s - 0{,}5) + 26\log f - 60\log(f + 0{,}03)
+$$
+$$
+N_{vent} = 50 + 7{,}5\sqrt{w} + 20\log f - 40\log(f + 0{,}4),\qquad N_{therm} = -15 + 20\log f
+$$
 
 Le vent est déduit de la houle locale par la relation de **Pierson-Moskowitz** (mer pleinement développée) :
 $H_s \approx 0{,}21\,U^2/g \Rightarrow U = \sqrt{g\,H_s/0{,}21}$.
 
 Bruit dans la bande, après le gain de directivité de l'antenne :
 
-$$NL_B = NL + 10\log_{10} B - DI,\qquad DI \approx 10\log_{10}\frac{41\,253}{\theta_h\,\theta_v}$$
+$$
+NL_B = NL + 10\log_{10} B - DI,\qquad DI \approx 10\log_{10}\frac{41\,253}{\theta_h\,\theta_v}
+$$
 
 #### Détection
 
