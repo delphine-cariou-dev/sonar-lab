@@ -319,6 +319,7 @@ app.layout = html.Div(className="app", children=[
                 html.Button("▶  PING", id="ping-btn", className="ping-btn"),
                 html.Div(id="ping-msg", className="hint"),
                 html.Div(id="ping-audio", className="audio"),
+                html.Div(id="audio-status", className="msg"),
                 html.Div(className="chips", children=[
                     html.Button("📌 Figer comme référence", id="ref-btn", className="chip"),
                     html.Button("Effacer", id="ref-clear", className="chip"),
@@ -573,8 +574,8 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
         src_uri, dur = make_audio(res)
         audio = html.Div([
             html.Audio(src=src_uri, autoPlay=True, controls=True, className="audio-player"),
-            html.Div(f"{dur:.1f} s · émission à {p.f0 / 1000:g} kHz, échos à "
-                     + ", ".join(f"{a['t']:.2f} s" for a in sorted(res['arrivals'][:3], key=lambda a: a['t']))
+            html.Div(f"{dur:.1f} s · émission à {p.f0 / 1000:g} kHz (après 0,6 s de silence), échos à "
+                     + ", ".join(f"{a['t'] + 0.6:.2f} s" for a in sorted(res['arrivals'][:3], key=lambda a: a['t']))
                      if res["arrivals"] else f"{dur:.1f} s · aucun écho", className="hint")])
     return store_ping(res), "", audio
 
@@ -713,6 +714,33 @@ def compare_body(ref, cur, sub):
         dcc.Graph(figure=compare_figure(ref, cur, lab_r, lab_c, sub["depth"]), config={"displaylogo": False}),
         html.Div(className="paths", children=[html.Table(className="table", children=[head, *trs]), *warn]),
     ])
+
+
+# Lecture forcée côté navigateur : si la lecture automatique est bloquée, on le dit.
+app.clientside_callback(
+    """
+    function(children) {
+        return new Promise(function(resolve) {
+            setTimeout(function() {
+                var a = document.querySelector('#ping-audio audio');
+                if (!a) { resolve(''); return; }
+                a.volume = 1.0;
+                var p = a.play();
+                if (p && p.then) {
+                    p.then(function() { resolve(''); })
+                     .catch(function(e) {
+                        resolve('🔇 Le navigateur a bloqué la lecture automatique : cliquez sur ▶ dans le lecteur ' +
+                                'ci-dessus (ou autorisez le son pour 127.0.0.1 dans les réglages du site).');
+                     });
+                } else { resolve(''); }
+            }, 150);
+        });
+    }
+    """,
+    Output("audio-status", "children"),
+    Input("ping-audio", "children"),
+    prevent_initial_call=True,
+)
 
 
 @app.callback(

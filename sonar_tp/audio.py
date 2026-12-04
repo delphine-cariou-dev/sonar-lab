@@ -47,22 +47,26 @@ def make_audio(res, max_seconds=30.0, gap=0.0):
     x = x[:n]
 
     if raw["noise_raw"] > 0:
-        x = x * (0.035 / np.sqrt(raw["noise_raw"]))            # bruit ≈ 0,035 rms
+        x = x * (0.05 / np.sqrt(raw["noise_raw"]))             # bruit ≈ 0,05 rms
     else:
-        x = x * (0.40 / max(float(np.max(np.abs(x))), 1e-30))  # écho max ≈ 0,40
+        x = x * (0.55 / max(float(np.max(np.abs(x))), 1e-30))  # écho max ≈ 0,55
 
     # compression d'enveloppe (pas d'harmoniques) : |x| -> A tanh(|x| / A)
-    A = 0.45
+    A = 0.6
     a = np.abs(x)
     x = np.where(a > 0, x / np.maximum(a, 1e-30) * A * np.tanh(a / A), 0)
 
     rx = _upconvert(x, fs, f0)
-    tx = 0.5 * _upconvert(np.asarray(raw["pulse"], dtype=complex), fs, f0)
+    tx = 0.85 * _upconvert(np.asarray(raw["pulse"], dtype=complex), fs, f0)
     out = rx.copy()
     out[:len(tx)] += tx                                         # l'émission recouvre le début
-    peak = float(np.max(np.abs(out)))
-    if peak > 0.97:
-        out *= 0.97 / peak
+    # niveau : crête normalisée à -1 dBFS
+    out *= 0.89 / max(float(np.max(np.abs(out))), 1e-9)
+    # 0,6 s de silence au début : certains casques (Bluetooth) coupent le début d'un son
+    lead = np.zeros(int(0.6 * RATE))
+    lead_tail = np.linspace(0, 1, int(0.01 * RATE))
+    out[:len(lead_tail)] *= lead_tail
+    out = np.concatenate([lead, out])
     # fondu de sortie (évite un clic)
     k = int(0.05 * RATE)
     out[-k:] *= np.linspace(1, 0, k)
