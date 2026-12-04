@@ -21,7 +21,8 @@ from collections import OrderedDict
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
-from sonar_tp.figures import (LAYERS, map_figure, ping_budget_figure, ping_section_figure,
+from sonar_tp.display import ppi_data, ppi_image
+from sonar_tp.figures import (LAYERS, map_figure, ping_budget_figure, ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
 from sonar_tp.simulation import PingParams, run_ping
@@ -298,6 +299,7 @@ app.layout = html.Div(className="app", children=[
             html.Div(id="results", className="panel", children=[
                 dcc.Tabs(id="res-tab", value="signal", className="tabs", children=[
                     dcc.Tab(label="Signal reçu", value="signal", className="tab", selected_className="tab--sel"),
+                    dcc.Tab(label="Écran PPI", value="ppi", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Bilan sonar", value="budget", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Trajets", value="paths", className="tab", selected_className="tab--sel"),
                 ]),
@@ -502,6 +504,31 @@ def render_ping(key, sub, ship, source, view, tab):
             html.Div(className="grow", children=[dcc.Graph(figure=ping_budget_figure(res),
                                                            config={"displaylogo": False})]),
             html.Div(className="side", children=[table]),
+        ])
+    elif tab == "ppi":
+        if "ppi" not in res:
+            data = ppi_data(res)
+            res["ppi"] = (data, *ppi_image(data, env, ship))
+        data, ax_km, img, land = res["ppi"]
+        notes = [
+            ("Centre", "frégate · nord en haut · pointillé ambre = cap"),
+            ("Faisceaux", f"360 × 1° · ouverture {res['params']['bw_h']:.0f}° à −3 dB"),
+            ("Distance", "r = c·t/2 avec c = 1500 m/s"),
+            ("Niveau", "sortie du filtre adapté (dB re 1 µPa)"),
+            ("Cercle bleu", "position vraie du sous-marin"),
+            ("Carrés verts", "détections CFAR"),
+            ("Gris", "terre"),
+        ]
+        info = [html.Table(className="table", children=[html.Tr([html.Td(a), html.Td(v)]) for a, v in notes]),
+                html.Div("La réverbération (surface, fond, côte) n'est pas encore simulée : hors écho, "
+                         "l'écran ne montre que le bruit." if not res["ideal"] else
+                         "Cas idéal : sans bruit, seul l'écho du sous-marin apparaît. "
+                         "Cochez « Bruit ambiant » pour un écran réaliste.", className="hint pad")]
+        body = html.Div(className="row", children=[
+            html.Div(className="grow", children=[dcc.Graph(
+                figure=ppi_figure(res, data, env, ship, sub, ax_km, img, land),
+                config={"displaylogo": False, "scrollZoom": True})]),
+            html.Div(className="side", children=info),
         ])
     elif tab == "paths":
         head = html.Tr([html.Th("Arrivée (s)"), html.Th("Niveau (dB)"), html.Th("Aller"), html.Th("Retour")])

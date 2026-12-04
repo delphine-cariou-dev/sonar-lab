@@ -67,6 +67,7 @@ sonar_tp/
   propagation.py   tracé de rayons, champ de TL
   signals.py       impulsions, synthèse du signal reçu, filtre adapté, CFAR
   simulation.py    orchestration d’un ping (frégate -> sous-marin)
+  display.py       écran PPI (vue « radar » du sonar)
   figures.py       figures Plotly
 app.py             interface Dash
 assets/style.css   thème de l’interface
@@ -88,6 +89,7 @@ tests/             tests unitaires
 - [x] Interface Dash : positionnement du sous-marin (carte, immersion, cap, vue de côté, profils)
 - [x] Interface Dash : placement de la frégate (sonar de coque), coupe frégate → sous-marin
 - [x] Interface Dash : ping du sonar de coque et visualisation du signal reçu
+- [x] Écran PPI (vue radar) du résultat de ping
 - [x] Script de téléchargement Copernicus (T/S, bathymétrie, Hs) + aperçu
 - [x] Données Copernicus sélectionnables dans l’interface
 - [ ] Pour aller plus loin : milieu dépendant de la distance, Doppler, formation de voies

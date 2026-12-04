@@ -112,6 +112,8 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     t_end = max(2 * rmax / 1480.0, (max(a[0] for a in arrivals) + 1.0) if arrivals else 0.0)
     x = synthesize(arrivals, pulse, fs, t_end, noise_power, seed=1)
     y = matched_filter(x, pulse)
+    # Partie « signal seul » (mêmes phases, sans bruit) : sert à l'écran PPI
+    y_sig = y if not p.bruit else matched_filter(synthesize(arrivals, pulse, fs, t_end, 0.0, seed=1), pulse)
     t = np.arange(len(x)) / fs
     c_mean = 1500.0
     P_x, P_y = np.abs(x) ** 2, np.abs(y) ** 2
@@ -186,4 +188,8 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
                     re_z=np.real(sig_z), t_re=t[mz][:: max(1, int(mz.sum() // 3000))],
                     t_first=t_first, floor=floor, fs=fs),
         detections=det, ideal=not p.bruit,
+        # données brutes (gardées côté serveur, pour l'écran PPI)
+        raw=dict(y=y.astype(np.complex64), y_sig=y_sig.astype(np.complex64), fs=fs,
+                 noise_mf=noise_power / max(len(pulse), 1), floor=floor, rmax=rmax,
+                 B_eff=B_eff),
     )

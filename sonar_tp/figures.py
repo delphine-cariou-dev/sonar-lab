@@ -556,3 +556,82 @@ def ping_budget_figure(res):
     fig.update_yaxes(range=[0, b["SL"] * 1.12], title="dB")
     _style(fig, height=400, margin=dict(l=55, r=15, t=36, b=50))
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Écran PPI (vue « radar »)
+# ---------------------------------------------------------------------------
+SONAR_GREEN = [[0.0, "#000a04"], [0.30, "#022b14"], [0.55, "#0a8a3c"],
+               [0.80, "#8dfc5e"], [1.0, "#fffbd1"]]
+
+
+def ppi_figure(res, data, env, ship, sub, ax_km, img, land):
+    R = data["rmax"] / 1000
+    finite = img[np.isfinite(img)]
+    if res["ideal"]:
+        zmin, zmax = res["raw"]["floor"], float(np.nanmax(finite))
+    else:
+        med = float(np.median(finite))
+        zmin, zmax = med - 3, max(float(np.nanmax(finite)), med + 25)
+
+    fig = go.Figure()
+    fig.add_shape(type="circle", x0=-R, x1=R, y0=-R, y1=R, fillcolor="#000a04",
+                  line=dict(color="rgba(141,252,94,0.5)", width=1.5), layer="below")
+    fig.add_trace(go.Heatmap(
+        x=ax_km, y=ax_km, z=np.round(img, 1), colorscale=SONAR_GREEN, zmin=zmin, zmax=zmax,
+        colorbar=dict(title=dict(text="dB", side="right"), thickness=10, len=0.7, outlinewidth=0),
+        hovertemplate="E %{x:.2f} km · N %{y:.2f} km<br>%{z:.0f} dB<extra></extra>"))
+    if land.any():
+        fig.add_trace(go.Heatmap(
+            x=ax_km, y=ax_km, z=np.where(land, 1.0, np.nan), showscale=False, hoverinfo="skip",
+            colorscale=[[0, "#3b4252"], [1, "#3b4252"]], opacity=0.95))
+
+    # Cercles de distance
+    step = next(s for s in (0.5, 1, 2, 5, 10, 20, 50) if R / s <= 6)
+    t = np.linspace(0, 2 * np.pi, 181)
+    for k in np.arange(step, R + 1e-9, step):
+        fig.add_trace(go.Scatter(x=k * np.sin(t), y=k * np.cos(t), mode="lines", hoverinfo="skip",
+                                 line=dict(color="rgba(141,252,94,0.22)", width=1)))
+        fig.add_annotation(x=k * np.sin(np.radians(15)), y=k * np.cos(np.radians(15)), showarrow=False,
+                           text=f"{k:g} km", font=dict(size=10, color="rgba(141,252,94,0.65)"))
+    # Rayons de relèvement
+    for b in range(0, 360, 30):
+        s_, c_ = np.sin(np.radians(b)), np.cos(np.radians(b))
+        fig.add_trace(go.Scatter(x=[0, R * s_], y=[0, R * c_], mode="lines", hoverinfo="skip",
+                                 line=dict(color="rgba(141,252,94,0.12)", width=1)))
+        fig.add_annotation(x=1.07 * R * s_, y=1.07 * R * c_, showarrow=False, text=f"{b:03d}",
+                           font=dict(size=11, color="rgba(141,252,94,0.8)"))
+    # Cap de la frégate
+    hs_, hc_ = np.sin(np.radians(ship["heading"])), np.cos(np.radians(ship["heading"]))
+    fig.add_trace(go.Scatter(x=[0, R * hs_], y=[0, R * hc_], mode="lines", hoverinfo="skip",
+                             line=dict(color="rgba(251,191,36,0.7)", width=1.2, dash="dash")))
+    fig.add_trace(go.Scatter(x=[0], y=[0], mode="markers", hoverinfo="skip",
+                             marker=dict(symbol="arrow-wide", angle=ship["heading"], size=16,
+                                         color=C["amber"], line=dict(color="#000", width=1))))
+    # Détections CFAR (faisceau sur la cible)
+    brg = np.radians(res["geo"]["bearing"])
+    if res["detections"]:
+        rd = np.array([d["r_km"] for d in res["detections"]])
+        fig.add_trace(go.Scatter(
+            x=rd * np.sin(brg), y=rd * np.cos(brg), mode="markers", name="détections",
+            marker=dict(symbol="square-open", size=13, color=C["lime"], line=dict(width=2)),
+            hovertemplate="Détection · %{customdata:.2f} km<extra></extra>", customdata=rd))
+    # Position vraie du sous-marin
+    dk = res["geo"]["dist"] / 1000
+    fig.add_trace(go.Scatter(
+        x=[dk * np.sin(brg)], y=[dk * np.cos(brg)], mode="markers+text", text=["  position vraie"],
+        textposition="middle right", textfont=dict(size=10, color="rgba(34,211,238,0.8)"),
+        marker=dict(symbol="circle-open", size=18, color="rgba(34,211,238,0.8)", line=dict(width=1.5)),
+        hovertemplate=f"Sous-marin (vérité) · {dk:.2f} km · {res['geo']['bearing']:.0f}°<extra></extra>"))
+
+    lim = 1.13 * R
+    fig.update_layout(showlegend=False,
+                      title=dict(text=f"Écran PPI · {res['params']['f0'] / 1000:.1f} kHz · "
+                                      f"portée {R:.1f} km · ouverture faisceau {res['params']['bw_h']:.0f}°",
+                                 x=0.01, font=dict(size=13)))
+    fig.update_xaxes(range=[-lim, lim], visible=False)
+    fig.update_yaxes(range=[-lim, lim], visible=False, scaleanchor="x", scaleratio=1)
+    _style(fig, height=640, margin=dict(l=10, r=10, t=40, b=10))
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False)
+    return fig
