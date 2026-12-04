@@ -732,6 +732,13 @@ def ia_body(a):
     cards = []
     if "error" in a:
         cards.append(html.Div(a["error"], className="warn-line"))
+    sig = a["sig"]
+    if sig["pulse"] == "CW":
+        res_m = 1500.0 * sig["Tp"] / 2.0
+        cards.append(html.Div(
+            f"⚠ Ping CW de {sig['Tp'] * 1000:.0f} ms : résolution en distance ≈ {res_m:.0f} m, du même ordre que la "
+            "coque (100 m). L'écho est une tache sans forme : sous-marin et épave sont indiscernables. "
+            "Relancez en LFM (sonar de coque LFM ou remorqué) pour une vraie classification.", className="warn-line"))
     subs = [c for c in cands if c.get("pred") == IA_SUB]
     truth_sub = next((o for o in objs if o["kind"] == IA_SUB), None)
     hit = [c for c in cands if c["truth"] == IA_SUB]
