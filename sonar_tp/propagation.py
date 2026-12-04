@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import binary_closing, gaussian_filter, label
 
 from .physics import (absorption_francois_garrison, bottom_reflection_intensity,
                       sound_speed_mackenzie, surface_reflection_intensity)
@@ -38,6 +38,7 @@ class RayResult:
     ds: float
     target_window: tuple = (0.0, 0.0)   # demi-largeurs (wr, wz) de la fenêtre autour de la cible
     n_steps: int = 0
+    shadow: np.ndarray | None = None    # (nz, nr) True = zone d'ombre (aucun trajet sans rebond sur le fond)
 
 
 def _fine_profile(z_prof, c_prof, zmax, dz=1.0):
@@ -198,6 +199,30 @@ def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
     below = zc[:, None] > np.interp(rc, r_b, z_b)[None, :]
     tl = np.where(below, np.nan, tl)
 
+    # --- zone d'ombre : eau qu'aucun rayon n'atteint sans avoir touché le fond ------------
+    # (trajets directs et réfléchis en surface comptent comme « éclairants »)
+    shadow = None
+    if SIG is not None:
+        no_bottom = ok & ((SIG[:k_last + 1] % 64) == 0)
+        Hd, _, _ = np.histogram2d(Z[no_bottom], R[no_bottom], bins=[z_edges, r_edges])
+        lit = gaussian_filter((Hd > 0).astype(float), (1.0, 1.0)) > 0.2
+        # nettoyage des artefacts dus au nombre fini de rayons :
+        # fermeture morphologique (bouche les fentes entre rayons voisins) ...
+        lit = binary_closing(lit, structure=np.ones((3, 3)), iterations=3, border_value=1)
+        shadow = (~lit) & (~below)
+        # ... puis suppression des petites taches d'ombre ou de lumière isolées
+        min_cells = max(40, int(0.002 * shadow.size))
+        lab, n = label(shadow)
+        if n:
+            sizes = np.bincount(lab.ravel())
+            shadow &= sizes[lab] >= min_cells
+        lab, n = label(~shadow & ~below)
+        if n:
+            sizes = np.bincount(lab.ravel())
+            small_lit = (sizes[lab] < min_cells) & (lab > 0)
+            shadow |= small_lit
+        shadow[:, :2] = False                   # pas d'ombre au pied du sonar (résolution)
+
     # --- rayons à afficher -------------------------------------------------------
     rays_plot = []
     sel = np.linspace(0, n_rays - 1, n_plot).astype(int)
@@ -246,5 +271,5 @@ def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
         r_edges=r_edges, z_edges=z_edges, intensity=I, travel_time=T_grid, tl=tl,
         rays_plot=rays_plot, bottom_hits=cat(bh), surface_hits=cat(sh),
         target_groups=groups, target_I=float(I_t), n_rays=n_rays, ds=ds,
-        target_window=(float(wr), float(wz)), n_steps=int(k_last + 1),
+        target_window=(float(wr), float(wz)), n_steps=int(k_last + 1), shadow=shadow,
     )

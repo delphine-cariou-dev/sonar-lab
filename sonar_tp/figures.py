@@ -435,7 +435,25 @@ TL_SCALE = [[0.0, "#f8fafc"], [0.12, "#cffafe"], [0.30, "#67e8f9"], [0.50, "#089
 PATH_COLORS = ["#fbbf24", "#f472b6", "#a3e635", "#fb923c", "#c4b5fd", "#fde68a"]
 
 
-def ping_section_figure(res, sub, view="tl", zoom="full"):
+def _add_shadow(fig, res, row=None, col=None):
+    """Zone d'ombre : grisé + contour pointillé (aucun trajet sans rebond sur le fond)."""
+    sh = res["grid"].get("shadow")
+    if sh is None or not sh.any():
+        return
+    g = res["grid"]
+    kw = dict(row=row, col=col) if row else {}
+    fig.add_trace(go.Heatmap(
+        x=g["r"] / 1000, y=g["z"], z=np.where(sh, 1.0, np.nan), showscale=False, zsmooth=False,
+        colorscale=[[0, "rgba(71,85,105,0.62)"], [1, "rgba(71,85,105,0.62)"]], hoverongaps=False,
+        hovertemplate="%{x:.2f} km · %{y:.0f} m<br><b>zone d'ombre</b> : aucun trajet direct<extra></extra>"),
+        **kw)
+    fig.add_trace(go.Contour(
+        x=g["r"] / 1000, y=g["z"], z=sh.astype(float), showscale=False, hoverinfo="skip",
+        contours=dict(start=0.5, end=0.5, size=1, coloring="none"),
+        line=dict(color="#fbbf24", width=1.6, dash="dash"), showlegend=False), **kw)
+
+
+def ping_section_figure(res, sub, view="tl", zoom="full", show_shadow=True):
     """Coupe frégate -> sous-marin : pertes TL en bandes de 5 dB, trajets vers le sous-marin."""
     g = res["grid"]
     rk = g["r"] / 1000
@@ -468,6 +486,17 @@ def ping_section_figure(res, sub, view="tl", zoom="full"):
             ys += list(z) + [None]
         fig.add_trace(go.Scattergl(x=xs, y=ys, mode="lines", hoverinfo="skip", showlegend=False,
                                    line=dict(color="rgba(125,211,252,0.35)", width=0.7)))
+    if show_shadow:
+        _add_shadow(fig, res)
+        sh = res["grid"].get("shadow")
+        if sh is not None and sh.any():
+            # étiquette au centre de gravité de la plus grande partie lointaine de l'ombre
+            jj = np.nonzero(sh.any(axis=0))[0]
+            j = int(jj[int(0.75 * (len(jj) - 1))])
+            ii = np.nonzero(sh[:, j])[0]
+            fig.add_annotation(x=g["r"][j] / 1000, y=g["z"][ii[len(ii) // 2]], showarrow=False,
+                               text="<b>zone d'ombre</b>", font=dict(size=12, color="#fde68a"),
+                               bgcolor="rgba(2,6,23,0.45)")
     # Fond
     fig.add_trace(go.Scatter(
         x=np.concatenate([r_b / 1000, [r_b[-1] / 1000, 0]]), y=np.concatenate([z_b, [zmax * 1.3, zmax * 1.3]]),
@@ -830,6 +859,22 @@ def tl_depth_figure(res, sub, ref=None, label_ref="référence"):
                              marker=dict(symbol="diamond-wide", size=16, color="#e11d48",
                                          line=dict(color="white", width=2)),
                              hovertemplate="Sous-marin · TL %{x:.1f} dB<extra></extra>"), row=1, col=2)
+    sh = g.get("shadow")
+    if sh is not None:
+        col_sh = sh[:, j0:j1].any(axis=1) & m
+        k = 0
+        dz_ = float(g["z"][1] - g["z"][0])
+        while k < len(col_sh):
+            if col_sh[k]:
+                k1 = k
+                while k1 + 1 < len(col_sh) and col_sh[k1 + 1]:
+                    k1 += 1
+                fig.add_hrect(y0=g["z"][k] - dz_ / 2, y1=g["z"][k1] + dz_ / 2, fillcolor="rgba(71,85,105,0.45)",
+                              line_width=0, row=1, col=2, annotation_text="ombre", annotation_position="right",
+                              annotation_font=dict(size=10, color="#fde68a"))
+                k = k1 + 1
+            else:
+                k += 1
     for col in (1, 2):
         fig.add_hline(y=z_src, line=dict(color=C["amber"], dash="dot", width=1), row=1, col=col)
         fig.add_hline(y=zc[kmin], line=dict(color=C["cyan"], dash="dot", width=1), row=1, col=col)

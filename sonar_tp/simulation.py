@@ -221,7 +221,7 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
         warnings=warnings,
         stamp=dict(ship=dict(ship), sub=dict(sub), source=src), params={**asdict(p), "z_src": z_src},
         geo=dict(dist=dist, bearing=brg, aspect=aspect_deg),
-        section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl),
+        section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl, shadow=res.shadow),
         rays=res.rays_plot, eigen=G, arrivals=arr_info,
         budget=dict(SL=p.SL, TL=tl_target, TS=TS, EL=EL, NL_spec=NL_spec, DI=DI, wind=wind, hs=hs,
                     B_eff=B_eff, **snr),

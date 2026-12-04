@@ -384,6 +384,9 @@ app.layout = html.Div(className="app", children=[
                         {"label": "Pertes TL", "value": "tl"}, {"label": "Rayons", "value": "rays"}]),
                         dcc.RadioItems(id="section-zoom", value="full", className="radio-pills small", options=[
                             {"label": "Colonne entière", "value": "full"}, {"label": "Zoom cible", "value": "zoom"}]),
+                        dcc.Checklist(id="section-shadow", value=["on"], className="radio-pills small", options=[
+                            {"label": "Zone d'ombre", "value": "on"}]),
+                        tip("shadow"),
                     ]),
                 ]),
                 dcc.Loading(dcc.Graph(id="section", config={"displaylogo": False}), type="circle",
@@ -592,9 +595,9 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
     Output("results", "style"),
     Input("ping", "data"), Input("sub", "data"), Input("ship", "data"), Input("source", "value"),
     Input("section-view", "value"), Input("res-tab", "value"), Input("section-zoom", "value"),
-    Input("ref", "data"),
+    Input("ref", "data"), Input("section-shadow", "value"),
 )
-def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
+def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, shadow_on=("on",)):
     env = get_env(source)
     res = PINGS.get(key) if key else None
     if res is None or res.get("env") != source or not same_geometry(res, ship, sub):
@@ -605,7 +608,7 @@ def render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None):
         return fig, html.Span(msg, className="banner-muted"), None, {"display": "none"}
 
     b = res["budget"]
-    fig = ping_section_figure(res, sub, view, zoom)
+    fig = ping_section_figure(res, sub, view, zoom, bool(shadow_on))
     ideal = res["ideal"]
     det = res["detections"]
     if ideal:

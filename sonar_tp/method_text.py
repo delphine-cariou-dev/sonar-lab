@@ -68,7 +68,14 @@ $TL = 20\log_{10} R$ à moins de 1 dB (test unitaire du dépôt).
 C'est un modèle **incohérent** : on additionne des intensités, pas des pressions. Il n'y a donc pas de
 figures d'interférence (convergences, franges de Lloyd), seulement les tendances moyennes.
 
-#### 4. Les trajets qui atteignent le sous-marin
+#### 4. La zone d'ombre
+
+Une cellule est **éclairée** si au moins un rayon y passe **sans avoir touché le fond** (trajet direct
+ou réfléchi en surface). Les autres cellules d'eau forment la **zone d'ombre** (grisé sur la coupe) : on
+ne peut y recevoir que de l'énergie renvoyée par le fond, plus faible et arrivant en retard (erreur de
+distance). Le masque est légèrement lissé pour éviter les trous dus au nombre fini de rayons.
+
+#### 5. Les trajets qui atteignent le sous-marin
 
 On place une **fenêtre** de $\pm w_r$ en distance et de $\pm w_z$ en profondeur autour du sous-marin. Les
 pas de rayons qui y tombent sont **regroupés par signature** (nombre de réflexions en surface $n_S$ et sur
@@ -253,6 +260,11 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
+    "shadow": "Zone d'ombre (grisé, contour pointillé) : eau qu'aucun rayon n'atteint\n"
+              "sans avoir rebondi sur le fond (trajets directs et réfléchis en surface).\n"
+              "Calculée par le tracé de rayons de ce ping : elle dépend du type de sonar,\n"
+              "de son immersion, du profil de célérité et de la bathymétrie.\n"
+              "Un sous-marin dans l'ombre n'est atteint que par le fond (écho faible, distance faussée).",
     "sound": "Le signal simulé est transposé à sa vraie fréquence (audible) : s(t) = Re{x(t)·e^(j2πf₀t)}.\n"
              "Début : l'impulsion émise. Puis le signal reçu, en temps réel :\n"
              "les échos arrivent après 2R/c (≈ 1,3 s par km).\n"
