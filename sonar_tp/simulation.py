@@ -136,7 +136,8 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
         # pour que les échos multitrajets ne masquent pas la cible ; Pfa = 1e-6
         thr = ca_cfar(P_y, n_train=int(1.0 * fs), n_guard=int((p.Tp + 0.3) * fs), pfa=1e-6)
         above = P_y > thr
-        above[: int(2 * p.Tp * fs)] = False
+        # zone aveugle après l'émission (le seuil CFAR n'y est pas fiable : fenêtre incomplète)
+        above[: int((2 * p.Tp + 0.4) * fs)] = False
         idx = np.nonzero(above)[0]
         if len(idx):
             # regroupe les franchissements contigus et garde le maximum de chaque paquet

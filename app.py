@@ -167,11 +167,60 @@ def kpi(label, value, unit="", tone="", tip_key=None):
     ])
 
 
+def default_scenario(env, max_pings=10):
+    """Scénario de départ « qui marche » : sous-marin détectable par le sonar de coque.
+
+    Sous-marin en eau profonde, à faible immersion (dans la couche de surface s'il y en a une),
+    vu par le travers (écho maximal) ; frégate à quelques km, cap sur lui. Chaque candidat est
+    vérifié par un ping allégé avec bruit (détection à la bonne distance et excès de signal > 0).
+    En été, la thermocline crée une zone d'ombre proche : la recherche rapproche alors la frégate.
+    """
+    lat, lon = env.default_point()
+    info = point_info(env, lat, lon)
+    zmax = max_depth_allowed(info["fond"])
+    if info["sld"] > 0:
+        depths = [float(np.clip(0.6 * info["sld"], 25.0, max(min(60.0, info["sld"] - 10.0), 25.0)))]
+    else:
+        depths = [30.0]
+    depths.append(20.0)
+    depths = [min(d, zmax) for d in dict.fromkeys(depths)]
+
+    bearings = []
+    for brg in (90, 270, 0, 180, 45, 135, 225, 315):
+        la, lo = offset(lat, lon, 3000.0, brg)
+        if env.is_sea(la, lo) and env.bathy_at(la, lo) > FRIGATE.fond_mini:
+            bearings.append(brg)
+        if len(bearings) == 1:
+            break
+    bearings = bearings or [90]
+
+    fallback, n = None, 0
+    # sans couche de surface (été), la zone d'ombre commence près : on commence plus près
+    dists = (4000.0, 3000.0, 2000.0, 1500.0, 1000.0) if info["sld"] > 0 else (2000.0, 1500.0, 1000.0, 3000.0)
+    for dist in dists:
+        for depth in depths:
+            for brg in bearings:
+                la, lo = offset(lat, lon, dist, brg)
+                sub = dict(lat=lat, lon=lon, depth=depth, heading=float((brg + 90) % 360))
+                ship = dict(lat=la, lon=lo, heading=float((brg + 180) % 360))
+                fallback = fallback or (sub, ship)
+                if n >= max_pings:
+                    return fallback
+                n += 1
+                try:
+                    res = run_ping(env, ship, sub, PingParams(bruit=True),
+                                   geometry(ship, sub)["aspect"])
+                except Exception:  # un environnement exotique ne doit pas bloquer le démarrage
+                    continue
+                near = [d for d in res["detections"] if abs(d["r_km"] - dist / 1000) < 0.25]
+                if near and res["budget"].get("SE", -1) > 0:
+                    return sub, ship
+    return fallback
+
+
 first_key = next(iter(SOURCES))
 env0 = get_env(first_key)
-lat0, lon0 = env0.default_point()
-SUB0 = dict(lat=lat0, lon=lon0, depth=100.0, heading=270.0)
-SHIP0 = default_ship(env0, SUB0)
+SUB0, SHIP0 = default_scenario(env0)
 
 app = Dash(__name__, title="Sonar Lab", update_title=None)
 app.layout = html.Div(className="app", children=[
