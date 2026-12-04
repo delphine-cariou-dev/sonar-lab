@@ -27,6 +27,7 @@ from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, map_figu
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
+from sonar_tp.audio import make_audio
 from sonar_tp.simulation import PingParams, run_ping, sonar_position
 from sonar_tp.physics import sound_speed_mackenzie
 from sonar_tp.ship import FRIGATE, aspect_angle, offset, range_bearing
@@ -313,8 +314,11 @@ app.layout = html.Div(className="app", children=[
                     {"label": html.Span(["Bruit ambiant (vent, trafic)", tip("bruit")]), "value": "bruit"},
                 ]),
                 html.Div("Aucun effet coché = cas idéal.", className="hint"),
+                dcc.Checklist(id="sound", value=["on"], className="checks", options=[
+                    {"label": html.Span(["🔊 Son du ping (émission + échos)", tip("sound")]), "value": "on"}]),
                 html.Button("▶  PING", id="ping-btn", className="ping-btn"),
                 html.Div(id="ping-msg", className="hint"),
+                html.Div(id="ping-audio", className="audio"),
                 html.Div(className="chips", children=[
                     html.Button("📌 Figer comme référence", id="ref-btn", className="chip"),
                     html.Button("Effacer", id="ref-clear", className="chip"),
@@ -541,16 +545,17 @@ def apply_preset(kind):
 
 
 @app.callback(
-    Output("ping", "data"), Output("ping-msg", "children"),
+    Output("ping", "data"), Output("ping-msg", "children"), Output("ping-audio", "children"),
     Input("ping-btn", "n_clicks"),
     State("f0", "value"), State("sl", "value"), State("pulse", "value"), State("tp", "value"),
     State("bw", "value"), State("tilt", "value"), State("bwv", "value"), State("effects", "value"),
     State("sub", "data"), State("ship", "data"), State("source", "value"),
     State("sonar-type", "value"), State("vds-depth", "value"), State("vds-tow", "value"),
+    State("sound", "value"),
     prevent_initial_call=True,
 )
 def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
-            kind="coque", vds_depth=100, vds_tow=300):
+            kind="coque", vds_depth=100, vds_tow=300, sound=("on",)):
     env = get_env(source)
     effects = effects or []
     towed = kind == "remorque"
@@ -563,7 +568,15 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
     geo = geometry(dict(src, heading=ship["heading"]), sub)
     res = run_ping(env, ship, sub, p, geo["aspect"])
     res["env"] = source
-    return store_ping(res), ""
+    audio = None
+    if sound and "on" in sound:
+        src_uri, dur = make_audio(res)
+        audio = html.Div([
+            html.Audio(src=src_uri, autoPlay=True, controls=True, className="audio-player"),
+            html.Div(f"{dur:.1f} s · émission à {p.f0 / 1000:g} kHz, échos à "
+                     + ", ".join(f"{a['t']:.2f} s" for a in sorted(res['arrivals'][:3], key=lambda a: a['t']))
+                     if res["arrivals"] else f"{dur:.1f} s · aucun écho", className="hint")])
+    return store_ping(res), "", audio
 
 
 @app.callback(

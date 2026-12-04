@@ -221,7 +221,8 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
                     t_first=t_first, floor=floor, fs=fs),
         detections=det, ideal=not p.bruit,
         # données brutes (gardées côté serveur, pour l'écran PPI)
-        raw=dict(y=y.astype(np.complex64), y_sig=y_sig.astype(np.complex64),
+        raw=dict(x=x.astype(np.complex64), pulse=pulse.astype(np.complex64),
+                 y=y.astype(np.complex64), y_sig=y_sig.astype(np.complex64),
                  x_sig=x_sig.astype(np.complex64), fs=fs, noise_raw=noise_power,
                  noise_mf=noise_power / max(len(pulse), 1), floor=floor, rmax=rmax,
                  B_eff=B_eff, Tp=p.Tp),

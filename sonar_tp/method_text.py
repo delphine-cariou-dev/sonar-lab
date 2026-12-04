@@ -253,6 +253,11 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
+    "sound": "Le signal simulé est transposé à sa vraie fréquence (audible) : s(t) = Re{x(t)·e^(j2πf₀t)}.\n"
+             "Début : l'impulsion émise. Puis le signal reçu, en temps réel :\n"
+             "les échos arrivent après 2R/c (≈ 1,3 s par km).\n"
+             "Gain automatique : le bruit est calé à un niveau faible et constant,\n"
+             "un écho ressort d'autant plus que son RSB est grand.",
     "sonar": "Sonar de coque : antenne dans un dôme sous l'étrave, ~7 m, moyenne fréquence.\n"
              "Sonar remorqué à immersion variable : corps émetteur tiré derrière la frégate,\n"
              "descendu à la profondeur voulue (sous la thermocline), basse fréquence, LFM longue.\n"
