@@ -659,12 +659,15 @@ def ping_section_figure(res, sub, view="tl", zoom="full", show_shadow=True):
         fig.add_trace(go.Scatter(x=x_ship + (0 - x_ship) * t, y=2 + (z_src - 2) * t ** 1.7, mode="lines",
                                  hoverinfo="skip", showlegend=False,
                                  line=dict(color=C["amber"], width=1.5, dash="dot")))
+    # émetteur : bien visible, jamais rogné par le bord du graphique
     fig.add_trace(go.Scatter(
-        x=[0], y=[z_src], mode="markers+text", textposition="middle right",
-        text=[f"  sonar remorqué · {z_src:.0f} m" if towed else "  sonar de coque"],
-        textfont=dict(color=C["amber"], size=11), showlegend=False,
-        marker=dict(symbol="circle", size=10, color=C["amber"], line=dict(color="#020617", width=1.5)),
-        hovertemplate=(f"Sonar remorqué · {z_src:.0f} m" if towed else "Sonar de coque") + "<extra></extra>"))
+        x=[0], y=[z_src], mode="markers", showlegend=False, cliponaxis=False,
+        marker=dict(symbol="circle", size=18 if towed else 13, color=C["amber"], line=dict(color="white", width=2.5)),
+        hovertemplate=(f"Sonar remorqué · {z_src:.0f} m · câble {tow:.0f} m" if towed else "Sonar de coque")
+                      + "<extra></extra>"))
+    fig.add_annotation(x=0, y=z_src, xanchor="left", xshift=14, yshift=-16, showarrow=False,
+                       text=(f"<b>sonar remorqué</b> · {z_src:.0f} m" if towed else "<b>sonar de coque</b>"),
+                       font=dict(color=C["amber"], size=12), bgcolor="rgba(2,6,23,0.75)", borderpad=3)
     tr, f_sub = _profile_traces("sub", dist / 1000, sub["depth"], sub.get("heading", bearing), bearing, xspan, zspan,
                                 hover=f"Sous-marin · TL {tl_t:.1f} dB")
     for t_ in tr:
