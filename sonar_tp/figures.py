@@ -534,7 +534,7 @@ def section_figure(env, ship, sub, geo, info_ship):
         showlegend=False,
         title=dict(text=f"Coupe frégate → sous-marin · relèvement {geo['bearing']:.0f}° · "
                         f"{dist / 1000:.2f} km", x=0.01, font=dict(size=13)))
-    fig.update_xaxes(range=[-0.06 * rk[-1], rk[-1]], title="Distance depuis la frégate (km)")
+    fig.update_xaxes(range=[0, rk[-1]], title="Distance depuis la frégate (km)")   # frégate coupée à 0
     fig.update_yaxes(range=[zmax, -0.08 * zmax], title="Profondeur (m)")
     _style(fig, height=380, margin=dict(l=60, r=15, t=36, b=45))
     return fig
@@ -676,8 +676,7 @@ def ping_section_figure(res, sub, view="tl", zoom="full", show_shadow=True):
         title=dict(text=f"Propagation · {res['params']['f0'] / 1000:.1f} kHz · "
                         f"TL au sous-marin {tl_t:.1f} dB", x=0.01, font=dict(size=13)),
         legend=dict(orientation="h", y=-0.2, x=0, yanchor="top", font=dict(size=11)))
-    fig.update_xaxes(range=[min(-0.05 * rk[-1], x_ship - 0.05 * rk[-1]), rk[-1]],
-                     title="Distance depuis la frégate (km)", showgrid=False)
+    fig.update_xaxes(range=[0, rk[-1]], title="Distance depuis la frégate (km)", showgrid=False)  # frégate coupée à 0
     fig.update_yaxes(range=[z_view, -0.08 * z_view], title="Profondeur (m)", showgrid=False)
     _style(fig, height=460, margin=dict(l=60, r=15, t=36, b=40))
     fig.update_layout(legend=dict(orientation="h", y=-0.2, x=0, yanchor="top"))
