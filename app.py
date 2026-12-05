@@ -301,48 +301,53 @@ app.layout = html.Div(className="app", children=[
                 ]),
             ]),
             card("Sonar · émission", [
-                html.Label(["Type de sonar", tip("sonar")], className="field-label"),
-                dcc.RadioItems(id="sonar-type", value="coque", className="radio-seg amber-seg", options=[
-                    {"label": "De coque", "value": "coque"}, {"label": "Remorqué (VDS)", "value": "remorque"}]),
-                html.Div(id="vds-params", className="grid2", style={"display": "none"}, children=[
-                    html.Div([html.Label(["Immersion (m)", tip("vds_depth")], className="field-label"),
-                              dcc.Input(id="vds-depth", type="number", value=100, min=5, max=500, step=5,
-                                        debounce=True, className="field amber")]),
-                    html.Div([html.Label(["Remorque (m)", tip("tow")], className="field-label"),
-                              dcc.Input(id="vds-tow", type="number", value=300, min=50, max=1500, step=50,
-                                        debounce=True, className="field amber")]),
+                html.Div(id="sonar-hint", className="hint", children=[
+                    "Réglages du sonar : choisissez « Frégate » dans « Placer sur la carte ». "
+                    "Le ping utilise les réglages en cours."]),
+                html.Div(id="sonar-settings", style={"display": "none"}, children=[
+                    html.Label(["Type de sonar", tip("sonar")], className="field-label"),
+                    dcc.RadioItems(id="sonar-type", value="coque", className="radio-seg amber-seg", options=[
+                        {"label": "De coque", "value": "coque"}, {"label": "Remorqué (VDS)", "value": "remorque"}]),
+                    html.Div(id="vds-params", className="grid2", style={"display": "none"}, children=[
+                        html.Div([html.Label(["Immersion (m)", tip("vds_depth")], className="field-label"),
+                                  dcc.Input(id="vds-depth", type="number", value=100, min=5, max=500, step=5,
+                                            debounce=True, className="field amber")]),
+                        html.Div([html.Label(["Remorque (m)", tip("tow")], className="field-label"),
+                                  dcc.Input(id="vds-tow", type="number", value=300, min=50, max=1500, step=50,
+                                            debounce=True, className="field amber")]),
+                    ]),
+                    html.Div(className="grid2", children=[
+                        html.Div([html.Label(["Fréquence (kHz)", tip("f0")], className="field-label"),
+                                  dcc.Input(id="f0", type="number", value=7.0, min=0.5, max=50, step=0.5,
+                                            debounce=True, className="field amber")]),
+                        html.Div([html.Label(["Niveau SL (dB)", tip("sl")], className="field-label"),
+                                  dcc.Input(id="sl", type="number", value=225, min=180, max=240, step=1,
+                                            debounce=True, className="field amber")]),
+                    ]),
+                    html.Label(["Impulsion", tip("pulse")], className="field-label"),
+                    dcc.RadioItems(id="pulse", value="CW", className="radio-seg amber-seg", options=[
+                        {"label": "CW (fréquence pure)", "value": "CW"}, {"label": "LFM (chirp)", "value": "LFM"}]),
+                    html.Div(className="grid2", children=[
+                        html.Div([html.Label(["Durée (ms)", tip("tp")], className="field-label"),
+                                  dcc.Input(id="tp", type="number", value=100, min=5, max=2000, step=5,
+                                            debounce=True, className="field amber")]),
+                        html.Div([html.Label(["Bande LFM (Hz)", tip("bw")], className="field-label"),
+                                  dcc.Input(id="bw", type="number", value=1000, min=50, max=5000, step=50,
+                                            debounce=True, className="field amber")]),
+                        html.Div([html.Label(["Site (°, + bas)", tip("tilt")], className="field-label"),
+                                  dcc.Input(id="tilt", type="number", value=0, min=-30, max=60, step=1,
+                                            debounce=True, className="field amber")]),
+                        html.Div([html.Label(["Ouverture vert. (°)", tip("bwv")], className="field-label"),
+                                  dcc.Input(id="bwv", type="number", value=15, min=3, max=90, step=1,
+                                            debounce=True, className="field amber")]),
+                    ]),
+                    html.Label("Effets pris en compte", className="field-label"),
+                    dcc.Checklist(id="effects", value=[], className="checks", options=[
+                        {"label": html.Span(["Houle (surface rugueuse, Hs local)", tip("houle")]), "value": "houle"},
+                        {"label": html.Span(["Bruit ambiant (vent, trafic)", tip("bruit")]), "value": "bruit"},
+                    ]),
+                    html.Div("Aucun effet coché = cas idéal.", className="hint"),
                 ]),
-                html.Div(className="grid2", children=[
-                    html.Div([html.Label(["Fréquence (kHz)", tip("f0")], className="field-label"),
-                              dcc.Input(id="f0", type="number", value=7.0, min=0.5, max=50, step=0.5,
-                                        debounce=True, className="field amber")]),
-                    html.Div([html.Label(["Niveau SL (dB)", tip("sl")], className="field-label"),
-                              dcc.Input(id="sl", type="number", value=225, min=180, max=240, step=1,
-                                        debounce=True, className="field amber")]),
-                ]),
-                html.Label(["Impulsion", tip("pulse")], className="field-label"),
-                dcc.RadioItems(id="pulse", value="CW", className="radio-seg amber-seg", options=[
-                    {"label": "CW (fréquence pure)", "value": "CW"}, {"label": "LFM (chirp)", "value": "LFM"}]),
-                html.Div(className="grid2", children=[
-                    html.Div([html.Label(["Durée (ms)", tip("tp")], className="field-label"),
-                              dcc.Input(id="tp", type="number", value=100, min=5, max=2000, step=5,
-                                        debounce=True, className="field amber")]),
-                    html.Div([html.Label(["Bande LFM (Hz)", tip("bw")], className="field-label"),
-                              dcc.Input(id="bw", type="number", value=1000, min=50, max=5000, step=50,
-                                        debounce=True, className="field amber")]),
-                    html.Div([html.Label(["Site (°, + bas)", tip("tilt")], className="field-label"),
-                              dcc.Input(id="tilt", type="number", value=0, min=-30, max=60, step=1,
-                                        debounce=True, className="field amber")]),
-                    html.Div([html.Label(["Ouverture vert. (°)", tip("bwv")], className="field-label"),
-                              dcc.Input(id="bwv", type="number", value=15, min=3, max=90, step=1,
-                                        debounce=True, className="field amber")]),
-                ]),
-                html.Label("Effets pris en compte", className="field-label"),
-                dcc.Checklist(id="effects", value=[], className="checks", options=[
-                    {"label": html.Span(["Houle (surface rugueuse, Hs local)", tip("houle")]), "value": "houle"},
-                    {"label": html.Span(["Bruit ambiant (vent, trafic)", tip("bruit")]), "value": "bruit"},
-                ]),
-                html.Div("Aucun effet coché = cas idéal.", className="hint"),
                 dcc.Checklist(id="sound", value=["on"], className="checks", options=[
                     {"label": html.Span(["🔊 Son du ping (émission + échos)", tip("sound")]), "value": "on"}]),
                 html.Button("▶  PING", id="ping-btn", className="ping-btn"),
@@ -874,10 +879,23 @@ def compare_body(ref, cur, sub):
     ])
 
 
-@app.callback(Output("sub-panel", "style"), Output("ship-panel", "style"), Input("mode", "value"))
+@app.callback(Output("sonar-hint", "children"),
+              Input("sonar-type", "value"), Input("pulse", "value"), Input("tp", "value"), Input("bw", "value"),
+              Input("f0", "value"), Input("vds-depth", "value"))
+def sonar_summary(kind, pulse, tp, bw, f0, vds_depth):
+    """Résumé des réglages quand ils sont repliés (mode « Sous-marin »)."""
+    son = f"remorqué à {vds_depth or 100:g} m" if kind == "remorque" else "de coque"
+    imp = f"LFM {tp or 0:g} ms · {bw or 0:g} Hz" if pulse == "LFM" else f"CW {tp or 0:g} ms"
+    return [html.B(f"Sonar {son} · {f0 or 0:g} kHz · {imp}"), html.Br(),
+            "Pour modifier : choisissez « Frégate » dans « Placer sur la carte »."]
+
+
+@app.callback(Output("sub-panel", "style"), Output("ship-panel", "style"), Output("sonar-settings", "style"),
+              Output("sonar-hint", "style"), Input("mode", "value"))
 def toggle_panels(mode):
+    """Réglages du sous-marin OU de la frégate et de son sonar, selon l'objet choisi."""
     hide = {"display": "none"}
-    return (hide, {}) if mode == "ship" else ({}, hide)
+    return (hide, {}, {}, hide) if mode == "ship" else ({}, hide, hide, {})
 
 
 # Lecture forcée côté navigateur : si la lecture automatique est bloquée, on le dit.
