@@ -1,5 +1,5 @@
 """
-Sub-Marine Detector (dépôt sonar-lab) — interface Dash.
+Ping & Seek (dépôt sonar-lab) — interface Dash.
 
 Étape 1 : placer le sous-marin (immersion, cap).
 Étape 2 : placer la frégate porteuse du sonar de coque (cap), voir la
@@ -233,14 +233,14 @@ first_key = next(iter(SOURCES))
 env0 = get_env(first_key)
 SUB0, SHIP0 = default_scenario(env0)
 
-app = Dash(__name__, title="Sub-Marine Detector", update_title=None)
+app = Dash(__name__, title="Ping & Seek · cache-cache sous la thermocline", update_title=None)
 app.layout = html.Div(className="app", children=[
     dcc.Store(id="sub", data=SUB0),
     dcc.Store(id="ship", data=SHIP0),
     html.Header(className="header", children=[
         html.Div(className="brand", children=[
             html.Div("◉", className="logo"),
-            html.Div([html.Div("SUB-MARINE DETECTOR", className="brand-title"),
+            html.Div([html.Div("PING & SEEK", className="brand-title"),
                       html.Div("Cache-cache acoustique sous la thermocline · propagation, détection, IA",
                                className="brand-sub")]),
         ]),
