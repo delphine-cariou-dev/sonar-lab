@@ -371,7 +371,6 @@ app.layout = html.Div(className="app", children=[
         ]),
         # ---------------- Zone principale ----------------
         html.Main(className="main", children=[
-            html.Div(id="kpis", className="kpis"),
             html.Div(className="row", children=[
                 html.Div(className="panel grow", children=[
                     html.Div(className="panel-head", children=[
@@ -525,7 +524,7 @@ def update_ship(click, heading, source, n_aim, ship, sub, mode):
 
 @app.callback(
     Output("map", "figure"), Output("side", "figure"),
-    Output("profiles", "figure"), Output("kpis", "children"), Output("pos", "children"),
+    Output("profiles", "figure"), Output("pos", "children"),
     Output("ship-pos", "children"), Output("badge", "children"),
     Input("sub", "data"), Input("ship", "data"), Input("layer", "value"), Input("source", "value"),
     Input("scale-tab", "value"), Input("sonar-type", "value"), Input("vds-tow", "value"),
@@ -536,18 +535,7 @@ def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100):
     info = sub_info(env, sub)
     info_ship = point_info(env, ship["lat"], ship["lon"], FRIGATE.immersion_sonar)
     geo = geometry(ship, sub)
-    sit, tone = situation(sub, info)
 
-    kpis = [
-        kpi("Distance", f"{geo['dist'] / 1000:.2f}", "km"),
-        kpi("Relèvement", f"{geo['bearing']:.0f}", "°"),
-        kpi("Gisement", f"{geo['gisement']:+.0f}", "°", tip_key="gisement"),
-        kpi("Aspect", f"{geo['aspect']:.0f}", f"° · {aspect_label(geo['aspect'])}", tip_key="aspect"),
-        kpi("Immersion SM", f"{sub['depth']:.0f}", "m"),
-        kpi("Fond SM / frég.", f"{info['fond']:.0f} / {info_ship['fond']:.0f}", "m"),
-        kpi("Houle Hs", f"{info_ship['hs']:.1f}", "m"),
-        kpi("Situation SM", sit, "", tone, tip_key="situation"),
-    ]
 
     def fmt(lat, lon):
         return [html.Span(f"{abs(lat):.3f}° {'N' if lat >= 0 else 'S'}"),
@@ -562,7 +550,7 @@ def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100):
         side = (ship_view_figure(env, ship, info_ship, towed) if tab == "ship" else side_view_figure(env, sub, info))
     badge = [html.Span("●", className="dot"), env.name]
     return (map_figure(env, layer, sub, ship, geo, towed), side,
-            profile_figure(env, sub, info, ship), kpis, fmt(sub["lat"], sub["lon"]),
+            profile_figure(env, sub, info, ship), fmt(sub["lat"], sub["lon"]),
             fmt(ship["lat"], ship["lon"]), badge)
 
 
