@@ -24,7 +24,7 @@ from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_screen_figure,
-                              map_figure,
+                              map_figure, zoom_figure,
                               ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
@@ -380,7 +380,8 @@ app.layout = html.Div(className="app", children=[
                                                 "modeBarButtonsToRemove": ["select2d", "lasso2d"]}),
                 ]),
                 html.Div(className="panel side", children=[
-                    dcc.Tabs(id="scale-tab", value="sub", className="tabs", children=[
+                    dcc.Tabs(id="scale-tab", value="zoom", className="tabs", children=[
+                        dcc.Tab(label="Vue zoomée", value="zoom", className="tab", selected_className="tab--sel"),
                         dcc.Tab(label="Sous-marin", value="sub", className="tab", selected_className="tab--sel"),
                         dcc.Tab(label="Frégate", value="ship", className="tab", selected_className="tab--sel"),
                     ]),
@@ -546,11 +547,14 @@ def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100):
         return [html.Span(f"{abs(lat):.3f}° {'N' if lat >= 0 else 'S'}"),
                 html.Span(f"{abs(lon):.3f}° {'E' if lon >= 0 else 'W'}")]
 
-    side = (ship_view_figure(env, ship, info_ship) if tab == "ship" else side_view_figure(env, sub, info))
-    badge = [html.Span("●", className="dot"), env.name]
     towed = None
     if kind == "remorque":
-        towed = dict(sonar_position(ship, float(tow or 300)), depth=float(vds_depth or 100))
+        towed = dict(sonar_position(ship, float(tow or 300)), depth=float(vds_depth or 100), tow=float(tow or 300))
+    if tab == "zoom":
+        side = zoom_figure(env, sub, ship, geo, towed)
+    else:
+        side = (ship_view_figure(env, ship, info_ship, towed) if tab == "ship" else side_view_figure(env, sub, info))
+    badge = [html.Span("●", className="dot"), env.name]
     return (map_figure(env, layer, sub, ship, geo, towed), side,
             profile_figure(env, sub, info, ship), kpis, fmt(sub["lat"], sub["lon"]),
             fmt(ship["lat"], ship["lon"]), badge)
