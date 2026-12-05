@@ -1,4 +1,6 @@
-# 🔊 Sonar Lab — TP interactif de traitement du signal sonar
+# 🔊 Ping & Seek — cache-cache acoustique sous la thermocline
+
+*TP interactif de traitement du signal sonar (dépôt `sonar-lab`).*
 
 Application Python interactive pour explorer, pas à pas, la chaîne complète d'un
 **sonar actif** : de l'environnement océanique (bathymétrie, température,
