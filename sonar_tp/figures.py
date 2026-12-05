@@ -434,6 +434,44 @@ def ship_view_figure(env, ship, info, towed=None):
 
 
 # ---------------------------------------------------------------------------
+# Silhouettes de profil dans les coupes (distance en km, profondeur en m) : agrandies
+# ---------------------------------------------------------------------------
+def _profile_traces(kind, xc_km, z_axis, heading, bearing, x_span_km, z_span_m, px_per_m=0.8,
+                    plot_px=(1100, 380), hover=""):
+    """Sous-marin (noir) ou frégate (rouge) vus de côté dans la coupe.
+
+    La silhouette est agrandie (px_per_m pixels par mètre réel) et raccourcie selon l'angle
+    entre son cap et la coupe : dans l'axe = pleine longueur, par le travers = vue de face."""
+    rel = np.radians(heading - bearing)
+    sens = 1 if np.cos(rel) >= 0 else -1
+    f = max(abs(np.cos(rel)), 0.12)
+    sx = px_per_m * x_span_km / plot_px[0]          # km affichés par mètre réel
+    sz = px_per_m * z_span_m / plot_px[1]           # m affichés par mètre réel
+    if kind == "sub":
+        sz *= 2.5                                   # coque fine : grossie verticalement pour rester visible
+        sx *= 1.3
+    out = []
+    if kind == "sub":
+        sil = silhouette(0.0, 0.0, cap_sens=sens)
+        parts = (("rudder", SUB_COLOR), ("rudder_low", SUB_COLOR), ("sail", SUB_COLOR), ("hull", SUB_COLOR))
+        edge = SUB_EDGE
+    else:
+        sil = ship_silhouette(0.0, cap_sens=sens)
+        parts = (("superstructure", "#b91c1c"), ("mast", "#b91c1c"), ("hull", SHIP_COLOR), ("dome", SHIP_COLOR))
+        edge = SHIP_EDGE
+    for key, fill in parts:
+        if key not in sil:
+            continue
+        x, z = sil[key]
+        out.append(go.Scatter(x=xc_km + np.asarray(x) * f * sx, y=z_axis + np.asarray(z) * sz, mode="lines",
+                              fill="toself", fillcolor=fill, line=dict(color=edge, width=1.2),
+                              hoverinfo="skip", showlegend=False))
+    out.append(go.Scatter(x=[xc_km], y=[z_axis], mode="markers", showlegend=False,
+                          marker=dict(size=16, color="rgba(0,0,0,0)"), hovertemplate=hover + "<extra></extra>"))
+    return out, f
+
+
+# ---------------------------------------------------------------------------
 # Coupe verticale frégate -> sous-marin
 # ---------------------------------------------------------------------------
 def section_figure(env, ship, sub, geo, info_ship):
@@ -472,28 +510,32 @@ def section_figure(env, ship, sub, geo, info_ship):
         fig.add_hline(y=info_ship["thermo"], line=dict(color=C["amber"], dash="dot", width=1),
                       annotation_text=f"thermocline {info_ship['thermo']:.0f} m",
                       annotation_position="top right", annotation_font=dict(size=10, color=C["amber"]))
-    # Frégate et sonar
-    fig.add_trace(go.Scatter(
-        x=[0], y=[0], mode="markers+text", text=["Frégate"], textposition="top center",
-        textfont=dict(color=C["amber"], size=12),
-        marker=dict(symbol="triangle-down", size=16, color=C["amber"], line=dict(color="#020617", width=1)),
-        hoverinfo="skip"))
+    # Frégate, sonar et sous-marin (silhouettes agrandies, orientées selon leur cap)
+    xspan, zspan = rk[-1], zmax
+    tr, _ = _profile_traces("ship", 0.0, 0.0, ship["heading"], geo["bearing"], xspan, zspan,
+                            plot_px=(1100, 300), hover=f"Frégate · cap {ship['heading']:.0f}°")
+    for t_ in tr:
+        fig.add_trace(t_)
     fig.add_trace(go.Scatter(
         x=[0], y=[FRIGATE.immersion_sonar], mode="markers",
         marker=dict(size=9, color=C["amber"], line=dict(color="white", width=1)),
         hovertemplate=f"Sonar de coque · {FRIGATE.immersion_sonar:.0f} m<extra></extra>"))
-    # Sous-marin
-    fig.add_trace(go.Scatter(
-        x=[dist / 1000], y=[sub["depth"]], mode="markers+text", text=[f"Sous-marin {sub['depth']:.0f} m"],
-        textposition="top center", textfont=dict(color=C["cyan"], size=12),
-        marker=dict(symbol="diamond-wide", size=16, color=C["cyan"], line=dict(color="#020617", width=1)),
-        hovertemplate=f"Sous-marin · {dist / 1000:.2f} km · {sub['depth']:.0f} m<extra></extra>"))
+    tr, f_sub = _profile_traces("sub", dist / 1000, sub["depth"], sub["heading"], geo["bearing"], xspan, zspan,
+                                plot_px=(1100, 300),
+                                hover=f"Sous-marin · {dist / 1000:.2f} km · {sub['depth']:.0f} m")
+    for t_ in tr:
+        fig.add_trace(t_)
+    fig.add_annotation(x=dist / 1000, y=sub["depth"], yshift=22, showarrow=False,
+                       text=f"Sous-marin {sub['depth']:.0f} m" + (" · vu de face" if f_sub < 0.3 else ""),
+                       font=dict(color="white", size=12), bgcolor="rgba(2,6,23,0.6)", borderpad=2)
+    fig.add_annotation(x=0, y=0, yshift=30, xanchor="left", showarrow=False, text="Frégate",
+                       font=dict(color="#fecaca", size=12), bgcolor="rgba(2,6,23,0.6)", borderpad=2)
     fig.update_layout(
         showlegend=False,
         title=dict(text=f"Coupe frégate → sous-marin · relèvement {geo['bearing']:.0f}° · "
                         f"{dist / 1000:.2f} km", x=0.01, font=dict(size=13)))
-    fig.update_xaxes(range=[0, rk[-1]], title="Distance depuis la frégate (km)")
-    fig.update_yaxes(range=[zmax, -0.04 * zmax], title="Profondeur (m)")
+    fig.update_xaxes(range=[-0.06 * rk[-1], rk[-1]], title="Distance depuis la frégate (km)")
+    fig.update_yaxes(range=[zmax, -0.08 * zmax], title="Profondeur (m)")
     _style(fig, height=380, margin=dict(l=60, r=15, t=36, b=45))
     return fig
 
@@ -601,28 +643,42 @@ def ping_section_figure(res, sub, view="tl", zoom="full", show_shadow=True):
     # Sonar (coque ou remorqué) et sous-marin
     z_src = res["params"].get("z_src", FRIGATE.immersion_sonar)
     towed = res["params"].get("sonar") == "remorque"
+    st_ship = res.get("stamp", {}).get("ship", {})
+    bearing = res["geo"]["bearing"]
+    ship_hd = float(st_ship.get("heading", bearing))
+    tow = float(res["params"].get("tow", 0.0) or 0.0)
+    # la coupe part de l'émetteur : la frégate est à `tow` m devant le poisson, projetée sur la coupe
+    x_ship = tow * np.cos(np.radians(ship_hd - bearing)) / 1000 if towed else 0.0
+    xspan, zspan = rk[-1], z_view
+    tr, _ = _profile_traces("ship", x_ship, 0.0, ship_hd, bearing, xspan, zspan,
+                            hover=f"Frégate · cap {ship_hd:.0f}°")
+    for t_ in tr:
+        fig.add_trace(t_)
     if towed:
-        fig.add_trace(go.Scatter(x=[0, 0], y=[0, z_src], mode="lines", hoverinfo="skip", showlegend=False,
+        t = np.linspace(0, 1, 40)
+        fig.add_trace(go.Scatter(x=x_ship + (0 - x_ship) * t, y=2 + (z_src - 2) * t ** 1.7, mode="lines",
+                                 hoverinfo="skip", showlegend=False,
                                  line=dict(color=C["amber"], width=1.5, dash="dot")))
     fig.add_trace(go.Scatter(
         x=[0], y=[z_src], mode="markers+text", textposition="middle right",
         text=[f"  sonar remorqué · {z_src:.0f} m" if towed else "  sonar de coque"],
         textfont=dict(color=C["amber"], size=11), showlegend=False,
-        marker=dict(symbol="circle" if towed else "triangle-down", size=14 if towed else 15, color=C["amber"],
-                    line=dict(color="#020617", width=1.5)),
+        marker=dict(symbol="circle", size=10, color=C["amber"], line=dict(color="#020617", width=1.5)),
         hovertemplate=(f"Sonar remorqué · {z_src:.0f} m" if towed else "Sonar de coque") + "<extra></extra>"))
-    fig.add_trace(go.Scatter(
-        x=[dist / 1000], y=[sub["depth"]], mode="markers+text", showlegend=False,
-        text=[f"sous-marin · TL {tl_t:.0f} dB"], textposition="top center",
-        textfont=dict(color="white", size=12),
-        marker=dict(symbol="diamond-wide", size=18, color="#e11d48", line=dict(color="white", width=2)),
-        hovertemplate=f"Sous-marin · TL {tl_t:.1f} dB<extra></extra>"))
+    tr, f_sub = _profile_traces("sub", dist / 1000, sub["depth"], sub.get("heading", bearing), bearing, xspan, zspan,
+                                hover=f"Sous-marin · TL {tl_t:.1f} dB")
+    for t_ in tr:
+        fig.add_trace(t_)
+    fig.add_annotation(x=dist / 1000, y=sub["depth"], yshift=24, showarrow=False,
+                       text=f"sous-marin · TL {tl_t:.0f} dB" + (" · vu de face" if f_sub < 0.3 else ""),
+                       font=dict(color="white", size=12), bgcolor="rgba(2,6,23,0.6)", borderpad=2)
     fig.update_layout(
         title=dict(text=f"Propagation · {res['params']['f0'] / 1000:.1f} kHz · "
                         f"TL au sous-marin {tl_t:.1f} dB", x=0.01, font=dict(size=13)),
         legend=dict(orientation="h", y=-0.2, x=0, yanchor="top", font=dict(size=11)))
-    fig.update_xaxes(range=[0, rk[-1]], title="Distance depuis la frégate (km)", showgrid=False)
-    fig.update_yaxes(range=[z_view, -0.03 * z_view], title="Profondeur (m)", showgrid=False)
+    fig.update_xaxes(range=[min(-0.05 * rk[-1], x_ship - 0.05 * rk[-1]), rk[-1]],
+                     title="Distance depuis la frégate (km)", showgrid=False)
+    fig.update_yaxes(range=[z_view, -0.08 * z_view], title="Profondeur (m)", showgrid=False)
     _style(fig, height=460, margin=dict(l=60, r=15, t=36, b=40))
     fig.update_layout(legend=dict(orientation="h", y=-0.2, x=0, yanchor="top"))
     fig.update_xaxes(showgrid=False)
