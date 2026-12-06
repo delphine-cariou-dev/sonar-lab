@@ -42,15 +42,23 @@ def sas_geometry(f0_hz, r0):
     return lam, D, L_sa, n
 
 
-def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng):
-    """points_local : liste (dr, dx, P) autour du centre (dr le long de la visée, dx le long de la route,
-    P puissance par ping en unités de bruit). Renvoie (x, rho, dB, info)."""
+def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None):
+    """points_local : liste (dr, dx, P) autour du centre (dr le long de la visée, dx en travers, vers la droite
+    vu du sonar ; P puissance par ping en unités de bruit). Renvoie (x, y, dB, info).
+
+    Sans bearing_deg : axes du sonar (x = travers, y = distance). Avec bearing_deg (relèvement de la visée) :
+    image directement en coordonnées géographiques, x = Est et y = Nord (m), centrées sur l'écho."""
     lam, D, L_sa, n = sas_geometry(f0_hz, r0)
     dres = C * Tp / 2 if pulse == "CW" else C / (2 * B)            # résolution en distance
     u = (np.arange(n) - (n - 1) / 2) * (D / 2)                      # positions du porteur
     x = np.arange(-HALF, HALF + PIX / 2, PIX)
     rho = np.arange(-HALF, HALF + PIX / 2, PIX)
     X, RHO = np.meshgrid(x, rho)
+    if bearing_deg is not None:                       # grille Est/Nord -> coordonnées du sonar
+        b = np.radians(bearing_deg)
+        E, N = X, RHO
+        RHO = E * np.sin(b) + N * np.cos(b)           # le long de la visée
+        X = E * np.cos(b) - N * np.sin(b)             # en travers (vers la droite vu du sonar)
     # cases de distance fines pour le signal de chaque ping
     rb = np.arange(-HALF - 40, HALF + 40, min(0.25, dres / 3))
     pts = np.asarray([p for p in points_local if abs(p[0]) < HALF + 30 and abs(p[1]) < HALF + 30], dtype=float)

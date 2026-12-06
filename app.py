@@ -24,7 +24,7 @@ from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
-                              ia2_screen_figure,
+                              ia2_screen_figure, sas_map_figure,
                               map_figure, zoom_figure,
                               ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
@@ -724,6 +724,19 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                     + ("Ping sans bruit : bruit ambiant réel ajouté. " if sa["sig"].get("noise_added") else "")
                     + "Hypothèses : trajectoire parfaite, sous-marin immobile pendant l'acquisition. "
                     "Le classifieur IA, lui, n'utilise que le PPI."]),
+                dcc.Graph(figure=sas_map_figure(sa, sub["heading"]), config={"displaylogo": False}),
+                html.Div(className="hint pad", children=[
+                    html.B("Vue de dessus (Est / Nord). "),
+                    "Chaque pixel fait 1 m. Le contour en pointillés est la vraie forme du sous-marin (100 m × 9 m), "
+                    "à sa position et à son cap. Les points brillants sont ses échos : avant, kiosque, arrière et "
+                    "coque. Leur largeur vient de la résolution (" + f"{c['res_r']:.2g} m dans l'axe de visée, "
+                    f"{c['res_az']:.1f} m en travers" + ") : le sous-marin ne fait que 9 m de large, il apparaît donc "
+                    "comme une ligne de points plutôt que comme une silhouette pleine. Les points qui dépassent du contour, "
+                    "dans l'axe de visée, sont des copies dues aux trajets multiples : un écho qui a rebondi sur la "
+                    "surface ou le fond revient plus tard et paraît donc plus loin."]),
+                html.Div(className="hint pad", children=[
+                    html.B("Comparaison PPI / SAS dans les axes du sonar "),
+                    "(vertical = distance depuis le sonar, horizontal = travers) :"]),
                 dcc.Graph(figure=ia2_sas_figure(sa), config={"displaylogo": False}),
             ])
     elif tab == "depth":

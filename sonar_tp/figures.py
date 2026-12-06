@@ -1328,3 +1328,33 @@ def ia2_sas_figure(a):
         fig.update_yaxes(range=[-64, 64], row=k, col=2, title=f"distance (m) · 0 = {r_km:.2f} km")
     _style(fig, height=350 * len(rows) + 40, margin=dict(l=80, r=10, t=40, b=50))
     return fig
+
+
+def sas_map_figure(sa, sub_heading):
+    """Image SAS en vue de dessus (Est/Nord), avec le contour réel du sous-marin et la direction du sonar."""
+    g = sa["geo"]
+    top = max(30.0, float(np.max(g["db"])) - 3)
+    fig = go.Figure(go.Heatmap(x=g["east"], y=g["north"], z=np.clip(g["db"], -5, 90), colorscale=SONAR_GREEN,
+                               zmin=max(-3.0, top - 40), zmax=top, showscale=False,
+                               hovertemplate="Est %{x:.0f} m · Nord %{y:.0f} m · %{z:.0f} dB<extra></extra>"))
+    px, py = _sub_plan(SUB.longueur)
+    px = px * (SUB.diametre / 2) / (0.085 * SUB.longueur)        # proportions réelles (symbole de carte : grossi)
+    e, n = _place(px, py, sub_heading)
+    fig.add_trace(go.Scatter(x=e, y=n, mode="lines", line=dict(color="rgba(248,250,252,0.85)", width=1.4, dash="dot"),
+                             hoverinfo="skip", name="contour réel"))
+    # flèche vers le sonar
+    b = np.radians(g["bearing"])
+    ux, uy = -np.sin(b), -np.cos(b)
+    fig.add_annotation(x=50 * ux, y=50 * uy, ax=30 * ux, ay=30 * uy, xref="x", yref="y", axref="x", ayref="y",
+                       showarrow=True, arrowhead=3, arrowwidth=2, arrowcolor=C["amber"], text="")
+    fig.add_annotation(x=58 * ux, y=58 * uy, text="vers le sonar", showarrow=False, font=dict(color=C["amber"], size=11),
+                       bgcolor="rgba(2,6,23,0.7)")
+    fig.add_annotation(x=0.01, y=0.99, xref="paper", yref="paper", xanchor="left", yanchor="top", showarrow=False,
+                       text=f"↑ Nord · pointillés : contour réel du sous-marin (cap {sub_heading:.0f}°)",
+                       font=dict(size=11, color=C["muted"]), bgcolor="rgba(2,6,23,0.7)")
+    fig.update_xaxes(range=[-64, 64], title="Est (m), centré sur le sous-marin", zeroline=False)
+    fig.update_yaxes(range=[-64, 64], title="Nord (m)", zeroline=False, scaleanchor="x", scaleratio=1)
+    _style(fig, height=520, margin=dict(l=60, r=10, t=30, b=45))
+    fig.update_layout(showlegend=False, title=dict(text="Image SAS, vue de dessus (Est / Nord)", x=0.01,
+                                                   font=dict(size=13)))
+    return fig

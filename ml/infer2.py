@@ -181,7 +181,17 @@ def sas_for_ping(res, seed=0):
     c = dict(brg=sub["brg"], r=sub["r"], db=sub["snr"], truth=SUB)
     stage2(objects, sig, [c], rng)
     add_sas(objects, sig, [c], res["params"]["f0"], rng)
-    return dict(cands=[c], sig=sig, snr=sub["snr"], capped=sub["capped"])
+    # même image, en coordonnées Est/Nord (vue de dessus) : on retrouve la forme et l'orientation du sous-marin
+    from .sas import sas_image
+    pts = [q for o in objects for q in o["pts"]]
+    loc = [(r - c["r"], c["r"] * np.radians((b - c["brg"] + 180) % 360 - 180), P) for b, r, P in pts]
+    near = [q for q in loc if abs(q[0]) < 128 and abs(q[1]) < c["r"] * np.radians(sig["bw_h"])]
+    x0 = float(np.average([q[1] for q in near], weights=[q[2] for q in near])) if near else 0.0
+    loc = [(dr, dx - x0, P) for dr, dx, P in loc]
+    e, n, db, info = sas_image(loc, c["r"], res["params"]["f0"], sig["pulse"], sig["Tp"], sig["B"], rng,
+                               bearing_deg=c["brg"])
+    geo = dict(east=e, north=n, db=db, bearing=float(c["brg"]), **{k: float(v) for k, v in info.items()})
+    return dict(cands=[c], sig=sig, snr=sub["snr"], capped=sub["capped"], geo=geo)
 
 
 def classify(cands, ckpt):
