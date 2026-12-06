@@ -1349,8 +1349,9 @@ def sas_map_figure(sa, sub_heading):
     # direction du sonar : flèche sur le bord de l'image, hors du sous-marin
     b = np.radians(g["bearing"])
     ux, uy = -np.sin(b), -np.cos(b)
-    k = 62 / max(abs(ux), abs(uy))
-    fig.add_annotation(x=k * ux, y=k * uy, ax=(k - 14) * ux, ay=(k - 14) * uy, xref="x", yref="y", axref="x",
+    hw = float(g["east"][-1])
+    k = 0.96 * hw / max(abs(ux), abs(uy))
+    fig.add_annotation(x=k * ux, y=k * uy, ax=(k - 0.2 * hw) * ux, ay=(k - 0.2 * hw) * uy, xref="x", yref="y", axref="x",
                        ayref="y", showarrow=True, arrowhead=3, arrowsize=1.5, arrowwidth=3, arrowcolor=C["amber"],
                        text="")
     to_sonar = (g["bearing"] + 180) % 360
@@ -1358,9 +1359,9 @@ def sas_map_figure(sa, sub_heading):
                        align="left", font=dict(size=12, color="#e2e8f0"), bgcolor="rgba(2,6,23,0.75)", borderpad=4,
                        text=f"↑ Nord · flèche orange : direction du sonar ({to_sonar:.0f}°)<br>"
                             f"pointillés : contour réel du sous-marin (100 m × 9 m, cap {sub_heading:.0f}°)")
-    fig.update_xaxes(range=[-64, 64], dtick=20, title="Est (m), centré sur le sous-marin", zeroline=False,
-                     showgrid=True, gridcolor="rgba(148,163,184,0.15)")
-    fig.update_yaxes(range=[-64, 64], dtick=20, title="Nord (m)", zeroline=False, scaleanchor="x", scaleratio=1,
+    fig.update_xaxes(range=[-hw, hw], dtick=20, title="Est (m), centré sur le sous-marin", zeroline=False,
+                     showgrid=True, gridcolor="rgba(148,163,184,0.15)", constrain="domain")
+    fig.update_yaxes(range=[-hw, hw], dtick=20, constrain="domain", title="Nord (m)", zeroline=False, scaleanchor="x", scaleratio=1,
                      showgrid=True, gridcolor="rgba(148,163,184,0.15)")
     _style(fig, height=760, margin=dict(l=60, r=10, t=36, b=50))
     fig.update_layout(showlegend=False, title=dict(text="Image SAS, vue de dessus (Est / Nord)", x=0.01,

@@ -42,7 +42,7 @@ def sas_geometry(f0_hz, r0):
     return lam, D, L_sa, n
 
 
-def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None):
+def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None, half=HALF):
     """points_local : liste (dr, dx, P) autour du centre (dr le long de la visée, dx en travers, vers la droite
     vu du sonar ; P puissance par ping en unités de bruit). Renvoie (x, y, dB, info).
 
@@ -51,8 +51,8 @@ def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None):
     lam, D, L_sa, n = sas_geometry(f0_hz, r0)
     dres = C * Tp / 2 if pulse == "CW" else C / (2 * B)            # résolution en distance
     u = (np.arange(n) - (n - 1) / 2) * (D / 2)                      # positions du porteur
-    x = np.arange(-HALF, HALF + PIX / 2, PIX)
-    rho = np.arange(-HALF, HALF + PIX / 2, PIX)
+    x = np.arange(-half, half + PIX / 2, PIX)
+    rho = np.arange(-half, half + PIX / 2, PIX)
     X, RHO = np.meshgrid(x, rho)
     if bearing_deg is not None:                       # grille Est/Nord -> coordonnées du sonar
         b = np.radians(bearing_deg)
@@ -60,8 +60,9 @@ def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None):
         RHO = E * np.sin(b) + N * np.cos(b)           # le long de la visée
         X = E * np.cos(b) - N * np.sin(b)             # en travers (vers la droite vu du sonar)
     # cases de distance fines pour le signal de chaque ping
-    rb = np.arange(-HALF - 40, HALF + 40, min(0.25, dres / 3))
-    pts = np.asarray([p for p in points_local if abs(p[0]) < HALF + 30 and abs(p[1]) < HALF + 30], dtype=float)
+    reach = half * 1.42 + 40                          # coins de l'image (grille tournée en Est/Nord)
+    rb = np.arange(-reach, reach, min(0.25, dres / 3))
+    pts = np.asarray([p for p in points_local if abs(p[0]) < reach and abs(p[1]) < reach], dtype=float)
     acc = np.zeros(X.shape, dtype=complex)
     win = np.hamming(n)                                          # pondération : lobes secondaires plus bas
     for uk, wk in zip(u, win):

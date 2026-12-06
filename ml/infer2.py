@@ -35,6 +35,7 @@ PFA_CELL = 1e-5            # Pfa par case de l'écran grossier (16 384 cases -> 
 MAX_CAND = 6
 SNR_CAP = 55.0              # haut de la plage d'entraînement
 ASSOC_M, ASSOC_DEG = 200.0, 6.0
+SAS_HALF = 100.0           # demi-largeur de la vue SAS de dessus (m) : 200 m × 200 m
 
 
 def find_checkpoint():
@@ -189,7 +190,7 @@ def sas_for_ping(res, seed=0):
     x0 = float(np.average([q[1] for q in near], weights=[q[2] for q in near])) if near else 0.0
     loc = [(dr, dx - x0, P) for dr, dx, P in loc]
     e, n, db, info = sas_image(loc, c["r"], res["params"]["f0"], sig["pulse"], sig["Tp"], sig["B"], rng,
-                               bearing_deg=c["brg"])
+                               bearing_deg=c["brg"], half=SAS_HALF)
     geo = dict(east=e, north=n, db=db, bearing=float(c["brg"]), **{k: float(v) for k, v in info.items()})
     return dict(cands=[c], sig=sig, snr=sub["snr"], capped=sub["capped"], geo=geo)
 
