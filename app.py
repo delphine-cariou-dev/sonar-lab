@@ -711,7 +711,12 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                             className="paths hint")
         else:
             c = sa["cands"][0]["sas"]
-            body = html.Div(children=[
+            warn_cw = ([html.Div(
+                f"⚠ Ping CW de {sa['sig']['Tp'] * 1000:.0f} ms : en distance (direction du sonar), la résolution reste "
+                f"de {c['res_r']:.0f} m, même en SAS. Le SAS n'affine que la direction perpendiculaire. Le sous-marin "
+                "est donc étalé en une longue barre dans l'axe de visée. Passez en LFM pour voir sa forme.",
+                className="warn-line")] if sa["sig"]["pulse"] == "CW" else [])
+            body = html.Div(children=[*warn_cw,
                 html.Div(className="hint pad", children=[
                     html.B("Image SAS (sonar à antenne synthétique) de la zone du sous-marin. "),
                     "Le porteur avance en ligne droite, émet un ping tous les "
