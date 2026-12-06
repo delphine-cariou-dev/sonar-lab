@@ -297,3 +297,12 @@ input[type="radio"] { accent-color: var(--cyan); }
 /* Champ affiché, au-dessus de la carte */
 .map-layer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .field-label.inline { margin: 0; }
+
+/* Équations à côté des figures */
+.eq-box { margin: 8px 10px 10px; padding: 10px 14px; border: 1px solid rgba(148,163,184,0.25);
+  border-left: 3px solid #fbbf24; border-radius: 8px; background: rgba(15,23,42,0.6);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 4px 22px; }
+.eq-title { grid-column: 1 / -1; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #fbbf24; }
+.eq-item { font-size: 12.5px; color: #cbd5e1; }
+.eq-item p { margin: 4px 0; }
+.eq-item mjx-container { font-size: 105% !important; }

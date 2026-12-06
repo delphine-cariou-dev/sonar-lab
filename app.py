@@ -23,6 +23,7 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
+from sonar_tp.equations import LAYER_EQ, TAB_EQ, eq_box
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
                               ia2_screen_figure, sas_depth_figure, sas_map_figure, sas_raw_figure,
                               map_figure, zoom_figure,
@@ -384,6 +385,7 @@ app.layout = html.Div(className="app", children=[
                     ]),
                     dcc.Graph(id="map", config={"displaylogo": False, "scrollZoom": True,
                                                 "modeBarButtonsToRemove": ["select2d", "lasso2d"]}),
+                    html.Div(id="map-eq"),
                 ]),
                 html.Div(className="panel side", children=[
                     dcc.Tabs(id="scale-tab", value="zoom", className="tabs", children=[
@@ -392,6 +394,7 @@ app.layout = html.Div(className="app", children=[
                         dcc.Tab(label="Frégate", value="ship", className="tab", selected_className="tab--sel"),
                     ]),
                     dcc.Graph(id="side", config={"displaylogo": False}),
+                    html.Div(id="side-eq"),
                 ]),
             ]),
             dcc.Store(id="ping"),
@@ -413,6 +416,7 @@ app.layout = html.Div(className="app", children=[
                 ]),
                 dcc.Loading(dcc.Graph(id="section", config={"displaylogo": False}), type="circle",
                             color="#fbbf24"),
+                eq_box("rayons", "tl", "absorption", "interfaces", "ombre"),
             ]),
             html.Div(id="results", className="panel", children=[
                 dcc.Tabs(id="res-tab", value="signal", className="tabs", children=[
@@ -430,7 +434,8 @@ app.layout = html.Div(className="app", children=[
             ]),
             html.Div(id="busy-msg", className="busy-msg"),
             ]),
-            html.Div(className="panel", children=[dcc.Graph(id="profiles", config={"displaylogo": False})]),
+            html.Div(className="panel", children=[dcc.Graph(id="profiles", config={"displaylogo": False}),
+                                                  eq_box("copernicus", "mackenzie")]),
             html.Div(className="panel method", children=[
                 html.Div("Comment c'est calculé", className="card-title pad-title"),
                 dcc.Tabs(id="method-tab", value="grille", className="tabs", children=[
@@ -527,7 +532,8 @@ def update_ship(click, heading, source, n_aim, ship, sub, mode):
 @app.callback(
     Output("map", "figure"), Output("side", "figure"),
     Output("profiles", "figure"), Output("pos", "children"),
-    Output("ship-pos", "children"), Output("badge", "children"),
+    Output("ship-pos", "children"), Output("badge", "children"), Output("map-eq", "children"),
+    Output("side-eq", "children"),
     Input("sub", "data"), Input("ship", "data"), Input("layer", "value"), Input("source", "value"),
     Input("scale-tab", "value"), Input("sonar-type", "value"), Input("vds-tow", "value"),
     Input("vds-depth", "value"),
@@ -553,7 +559,8 @@ def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100):
     badge = [html.Span("●", className="dot"), env.name]
     return (map_figure(env, layer, sub, ship, geo, towed), side,
             profile_figure(env, sub, info, ship), fmt(sub["lat"], sub["lon"]),
-            fmt(ship["lat"], ship["lon"]), badge)
+            fmt(ship["lat"], ship["lon"]), badge, eq_box(*LAYER_EQ.get(layer, ())),
+            eq_box(*{"zoom": ("geometrie",), "ship": ("houle", "longueur_houle")}.get(tab, ())))
 
 
 PRESETS = {
@@ -619,7 +626,11 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
 )
 def render_ping(*args, **kw):
     """Affiche le ping, puis retire l'état « calcul en cours » posé au clic (callbacks côté navigateur)."""
-    return (*_render_ping(*args, **kw), "", "▶  PING", "🧠  Détection IA")
+    out = list(_render_ping(*args, **kw))
+    tab = kw.get("tab", args[5] if len(args) > 5 else None)
+    if out[2] is not None:                            # équations de l'onglet, sous la figure
+        out[2] = html.Div([out[2], eq_box(*TAB_EQ.get(tab, ()))])
+    return (*out, "", "▶  PING", "🧠  Détection IA")
 
 
 def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, shadow_on=("on",), ia_key=None):
