@@ -327,11 +327,11 @@ app.layout = html.Div(className="app", children=[
                                             debounce=True, className="field amber")]),
                     ]),
                     html.Label(["Impulsion", tip("pulse")], className="field-label"),
-                    dcc.RadioItems(id="pulse", value="CW", className="radio-seg amber-seg", options=[
+                    dcc.RadioItems(id="pulse", value="LFM", className="radio-seg amber-seg", options=[
                         {"label": "CW (fréquence pure)", "value": "CW"}, {"label": "LFM (chirp)", "value": "LFM"}]),
                     html.Div(className="grid2", children=[
                         html.Div([html.Label(["Durée (ms)", tip("tp")], className="field-label"),
-                                  dcc.Input(id="tp", type="number", value=100, min=5, max=2000, step=5,
+                                  dcc.Input(id="tp", type="number", value=200, min=5, max=2000, step=5,
                                             debounce=True, className="field amber")]),
                         html.Div([html.Label(["Bande LFM (Hz)", tip("bw")], className="field-label"),
                                   dcc.Input(id="bw", type="number", value=1000, min=50, max=5000, step=50,
@@ -558,7 +558,7 @@ def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100):
 
 PRESETS = {
     # f0 (kHz), impulsion, durée (ms), bande (Hz), SL (dB), ouverture verticale (°)
-    "coque": (7.0, "CW", 100, 1000, 225, 15),
+    "coque": (7.0, "LFM", 200, 1000, 225, 15),
     "remorque": (1.5, "LFM", 1000, 500, 220, 30),
 }
 
