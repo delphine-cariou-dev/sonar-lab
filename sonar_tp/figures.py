@@ -1306,8 +1306,8 @@ def ia2_sas_figure(a):
         sa = c["sas"]
         titles += [f"{i} · PPI, même échelle (1 faisceau = {sa['beam_m']:.0f} m ici) · {CLASSES[c['truth']]}",
                    f"{i} · SAS · résolution {sa['res_r']:.2g} m × {sa['res_az']:.1f} m"]
-    fig = make_subplots(rows=len(rows), cols=2, subplot_titles=titles, horizontal_spacing=0.08,
-                        vertical_spacing=0.12 if len(rows) > 1 else 0.1)
+    fig = make_subplots(rows=len(rows), cols=2, subplot_titles=titles, horizontal_spacing=0.1,
+                        vertical_spacing=0.08 if len(rows) > 1 else 0.1)
     for k, (i, c) in enumerate(rows, 1):
         # PPI : relèvement converti en mètres transverses pour avoir la même échelle que le SAS
         dx = np.radians(np.linspace(-16, 16, 32)) * c["r"]
@@ -1320,13 +1320,17 @@ def ia2_sas_figure(a):
                                  zmin=max(-3.0, top - 40), zmax=top, showscale=False,
                                  hovertemplate="%{x:.0f} m · %{y:.0f} m · %{z:.0f} dB<extra></extra>"), row=k, col=2)
         r_km = c["r"] / 1000
-        fig.update_xaxes(range=[-64, 64], row=k, col=1, title="travers (m) : gauche ← vu du sonar → droite")
-        fig.update_yaxes(range=[-64, 64], row=k, col=1,
-                         title=f"distance (m) · 0 = {r_km:.2f} km du sonar<br>↑ plus loin · ↓ plus près")
+        ax1, ax2 = 2 * k - 1, 2 * k                                 # mêmes échelles en x et en y (carrés)
+        n1, n2 = ("x" if ax1 == 1 else f"x{ax1}"), f"x{ax2}"
+        grid = dict(dtick=20, showgrid=True)
+        fig.update_xaxes(range=[-64, 64], row=k, col=1, title="travers (m) : gauche ← vu du sonar → droite", **grid)
+        fig.update_yaxes(range=[-64, 64], row=k, col=1, scaleanchor=n1, scaleratio=1,
+                         title=f"distance (m) · 0 = {r_km:.2f} km du sonar<br>↑ plus loin · ↓ plus près", **grid)
         fig.update_xaxes(range=[-64, 64], row=k, col=2,
-                         title="travers (m) = le long de la route du porteur SAS")
-        fig.update_yaxes(range=[-64, 64], row=k, col=2, title=f"distance (m) · 0 = {r_km:.2f} km")
-    _style(fig, height=350 * len(rows) + 40, margin=dict(l=80, r=10, t=40, b=50))
+                         title="travers (m) = le long de la route du porteur SAS", **grid)
+        fig.update_yaxes(range=[-64, 64], row=k, col=2, scaleanchor=n2, scaleratio=1,
+                         title=f"distance (m) · 0 = {r_km:.2f} km", **grid)
+    _style(fig, height=640 * len(rows) + 60, margin=dict(l=80, r=10, t=40, b=50))
     return fig
 
 
