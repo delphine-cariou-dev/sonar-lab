@@ -1319,9 +1319,12 @@ def ia2_sas_figure(a):
         fig.add_trace(go.Heatmap(z=np.clip(sa["db"], -5, 90), x=sa["x"], y=sa["rho"], colorscale=SONAR_GREEN,
                                  zmin=max(-3.0, top - 40), zmax=top, showscale=False,
                                  hovertemplate="%{x:.0f} m · %{y:.0f} m · %{z:.0f} dB<extra></extra>"), row=k, col=2)
-        fig.update_xaxes(range=[-64, 64], row=k, col=1, title="transverse (m)")
-        fig.update_yaxes(range=[-64, 64], row=k, col=1, title="distance (m)")
-        fig.update_xaxes(range=[-64, 64], row=k, col=2, title="le long de la route (m)")
-        fig.update_yaxes(range=[-64, 64], row=k, col=2)
-    _style(fig, height=330 * len(rows) + 40, margin=dict(l=55, r=10, t=40, b=40))
+        r_km = c["r"] / 1000
+        fig.update_xaxes(range=[-64, 64], row=k, col=1, title="travers (m) : gauche ← vu du sonar → droite")
+        fig.update_yaxes(range=[-64, 64], row=k, col=1,
+                         title=f"distance (m) · 0 = {r_km:.2f} km du sonar<br>↑ plus loin · ↓ plus près")
+        fig.update_xaxes(range=[-64, 64], row=k, col=2,
+                         title="travers (m) = le long de la route du porteur SAS")
+        fig.update_yaxes(range=[-64, 64], row=k, col=2, title=f"distance (m) · 0 = {r_km:.2f} km")
+    _style(fig, height=350 * len(rows) + 40, margin=dict(l=80, r=10, t=40, b=50))
     return fig
