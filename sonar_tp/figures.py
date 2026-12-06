@@ -1371,3 +1371,42 @@ def sas_map_figure(sa, sub_heading, clean=False, zmax=30.0, title=None, height=6
     fig.update_layout(showlegend=False, title=dict(text=title or "Image SAS, vue de dessus (Est / Nord)", x=0.01,
                                                    font=dict(size=13)))
     return fig
+
+
+def sas_raw_figure(sa, height=620):
+    """① Données brutes : les pings successifs (après compression d'impulsion), avec le bruit, avant
+    l'antenne synthétique. Chaque ligne = un ping ; l'objet occupe TOUTES les lignes : un ping seul ne
+    sait pas où est l'objet le long de la route."""
+    raw = sa["geo"]["raw"]
+    fig = go.Figure(go.Heatmap(x=raw["raw_r"], y=raw["raw_u"], z=np.clip(raw["raw_db"], -10, 90),
+                               colorscale=SONAR_GREEN, zmin=-5, zmax=30,
+                               colorbar=dict(title=dict(text="dB / bruit", side="right"), thickness=10, len=0.6),
+                               hovertemplate="distance %{x:.0f} m · porteur à %{y:.0f} m · %{z:.0f} dB<extra></extra>"))
+    fig.update_xaxes(title="distance au sonar (m), 0 = écho du sous-marin", range=[raw["raw_r"][0], raw["raw_r"][-1]])
+    fig.update_yaxes(title="position du porteur le long de sa route (m)")
+    _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
+    fig.update_layout(title=dict(text=f"① Brut : {len(raw['raw_u'])} pings avec bruit, avant traitement SAS",
+                                 x=0.01, font=dict(size=13)))
+    return fig
+
+
+def sas_depth_figure(sa, height=620):
+    """③ Profondeur apparente de chaque pixel (interférométrie), là où l'écho dépasse 15 dB."""
+    g = sa["geo"]
+    z = np.where(g["db"] >= 15, g["depth"], np.nan)
+    zb = g["z_bottom"]
+    fig = go.Figure(go.Heatmap(x=g["east"], y=g["north"], z=z, colorscale="Turbo", zmin=-100, zmax=2 * zb + 100,
+                               hoverongaps=False,
+                               colorbar=dict(title=dict(text="profondeur apparente (m)", side="right"), thickness=10,
+                                             len=0.7),
+                               hovertemplate="Est %{x:.0f} m · Nord %{y:.0f} m · %{z:.0f} m<extra></extra>"))
+    for k, e in enumerate(g["echoes"], 1):
+        fig.add_annotation(x=e["east"], y=e["north"], text=f"{k}", showarrow=True, arrowhead=0, ax=18, ay=-18,
+                           font=dict(color="white", size=12), bgcolor="rgba(2,6,23,0.8)", arrowcolor="white")
+    hw = float(g["east"][-1])
+    fig.update_xaxes(range=[-hw, hw], dtick=50, title="Est (m)", constrain="domain")
+    fig.update_yaxes(range=[-hw, hw], dtick=50, title="Nord (m)", scaleanchor="x", scaleratio=1, constrain="domain")
+    _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
+    fig.update_layout(plot_bgcolor="#020617", title=dict(
+        text=f"③ Profondeur apparente (deux récepteurs superposés) · fond à {zb:.0f} m", x=0.01, font=dict(size=13)))
+    return fig

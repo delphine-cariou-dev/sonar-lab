@@ -136,3 +136,34 @@ L'onglet IA utilise automatiquement le dernier `data/ml2*/runs/*/best.pth`, et l
 - Le CNN fait-il mieux que les descripteurs experts ? Si non, le deep learning n'apporte rien ici.
 - Les fausses alarmes viennent-elles surtout des épaves ? Un sous-marin vu par le travers (*broadside*) est court en distance, comme une épave.
 - La CW (100 ms, soit 75 m de résolution) est-elle nettement moins bonne que la LFM (0,75 à 1,5 m) ?
+
+---
+
+## Version 3 · PPI + SAS + profondeur + bathymétrie
+
+La v2 confondait surtout sous-marins et épaves. Or une épave est **posée sur le fond**, un sous-marin
+est **en pleine eau**. La v3 donne au réseau trois sources :
+
+| Entrée | Contenu | Ce qu'elle apporte |
+|---|---|---|
+| `ppi` | vignette PPI 32 × 64 (1° × 4 m) | forme en distance |
+| `sas` | vignette SAS 64 × 64 (2 m), recentrée sur l'écho le plus fort du faisceau | forme en distance **et** en travers |
+| `depth` | profondeur estimée (interférométrie, 2 récepteurs à 10 cm), profondeur du fond, hauteur au-dessus du fond | posé sur le fond ou en pleine eau |
+
+Profondeur des objets à la génération : épave sur le fond, sous-marin entre 15 m et le fond (500 m max),
+banc n'importe où. Fond tiré entre 60 et 3 000 m. Les échos multitrajets arrivent avec l'angle de
+leur « image » (surface ou fond) : leur profondeur apparente est fausse, comme en vrai.
+
+### Commandes (étude d'ablation : que rapporte chaque source ?)
+
+```bash
+python ml/generate_patches.py data/ml3/train --n 24000 --seed 0
+python ml/generate_patches.py data/ml3/val --n 4000 --seed 1
+python ml/generate_patches.py data/ml3/test --n 4000 --seed 2
+python ml/train_patches.py data/ml3 --inputs ppi --epochs 30
+python ml/train_patches.py data/ml3 --inputs ppi,sas --epochs 30
+python ml/train_patches.py data/ml3 --inputs ppi,sas,depth --epochs 30
+python ml/evaluate_patches.py data/ml3/test data/ml3/runs
+```
+
+L'onglet IA utilise le modèle entraîné en dernier.

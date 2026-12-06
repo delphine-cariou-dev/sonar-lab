@@ -24,7 +24,7 @@ from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
-                              ia2_screen_figure, sas_map_figure,
+                              ia2_screen_figure, sas_depth_figure, sas_map_figure, sas_raw_figure,
                               map_figure, zoom_figure,
                               ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
@@ -716,47 +716,54 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                 f"de {c['res_r']:.0f} m, même en SAS. Le SAS n'affine que la direction perpendiculaire. Le sous-marin "
                 "est donc étalé en une longue barre dans l'axe de visée. Passez en LFM pour voir sa forme.",
                 className="warn-line")] if sa["sig"]["pulse"] == "CW" else [])
+            g = sa["geo"]
+            rows = [html.Tr([html.Th(h) for h in ("#", "niveau", "profondeur apparente", "trajet de retour",
+                                                  "profondeur déduite")])]
+            for k, e in enumerate(g["echoes"], 1):
+                rows.append(html.Tr([html.Td(str(k)), html.Td(f"{e['db']:.0f} dB"), html.Td(f"{e['z_app']:.0f} m"),
+                                     html.Td(e["trajet"]), html.Td(f"{e['z_corr']:.0f} m")]))
             body = html.Div(children=[*warn_cw,
                 html.Div(className="hint pad", children=[
-                    html.B("Image SAS (sonar à antenne synthétique) de la zone du sous-marin. "),
-                    "Le porteur avance en ligne droite, émet un ping tous les "
-                    f"{c['D'] / 2:.1f} m ({c['n']:.0f} pings sur {c['L_sa']:.0f} m) et additionne les échos en "
-                    "tenant compte de leur phase : tout se passe comme si l'antenne mesurait "
-                    f"{c['L_sa']:.0f} m. Résolution : {c['res_r']:.2g} m en distance × {c['res_az']:.1f} m le "
-                    f"long de la route, contre {c['beam_m']:.0f} m pour un faisceau du PPI à cette distance. "
-                    f"Écho du sous-marin : {sa['snr']:.0f} dB par ping"
-                    + (" (ramené à 55 dB)" if sa["capped"] else "") + ", plus le gain de l'addition des pings. "
-                    + ("Ping sans bruit : bruit ambiant réel ajouté. " if sa["sig"].get("noise_added") else "")
-                    + "Hypothèses : trajectoire parfaite, sous-marin immobile pendant l'acquisition. "
-                    "Le classifieur IA, lui, n'utilise que le PPI."]),
+                    html.B("SAS (sonar à antenne synthétique). "),
+                    "Le porteur avance en ligne droite et émet un ping tous les "
+                    f"{c['D'] / 2:.1f} m ({c['n']:.0f} pings sur {c['L_sa']:.0f} m). On additionne ensuite tous les "
+                    "pings en tenant compte de leur phase, comme si l'antenne mesurait "
+                    f"{c['L_sa']:.0f} m. Hypothèses : trajectoire parfaite, sous-marin immobile."]),
                 html.Div(className="ppi-pair", children=[
-                    dcc.Graph(figure=sas_map_figure(sa, sub["heading"], clean=True,
-                                                    title="① Sans bruit : signal seul, après traitement"),
-                              config={"displaylogo": False}),
+                    dcc.Graph(figure=sas_raw_figure(sa), config={"displaylogo": False}),
                     dcc.Graph(figure=sas_map_figure(sa, sub["heading"],
-                                                    title="② Avec bruit ambiant, après traitement"),
+                                                    title="② Traité : image SAS avec bruit (vue de dessus)"),
                               config={"displaylogo": False}),
                 ]),
                 html.Div(className="hint pad", children=[
-                    html.B("Même échelle de couleur pour les deux : "),
-                    "0 dB = niveau moyen du bruit après traitement, blanc = 30 dB au-dessus. Les échos plus forts que "
-                    "30 dB sont saturés (blancs) : c'est voulu, pour que le bruit reste visible. "
-                    f"Ici l'écho du sous-marin est à {sa['snr']:.0f} dB par ping ; l'addition cohérente des "
-                    f"{c['n']:.0f} pings ajoute environ {10 * np.log10(c['n']):.0f} dB à l'écho, alors que le bruit, "
-                    "qui ne s'additionne pas en phase, reste au même niveau. C'est le gain du SAS."]),
-                html.Div(className="hint pad", children=[
-                    html.B("Vue de dessus (Est / Nord). "),
-                    "Chaque pixel fait 1 m. Le contour en pointillés est la vraie forme du sous-marin (100 m × 9 m), "
-                    "à sa position et à son cap. Les points brillants sont ses échos : avant, kiosque, arrière et "
-                    "coque. Leur largeur vient de la résolution (" + f"{c['res_r']:.2g} m dans l'axe de visée, "
-                    f"{c['res_az']:.1f} m en travers" + ") : le sous-marin ne fait que 9 m de large, il apparaît donc "
-                    "comme une ligne de points plutôt que comme une silhouette pleine. Les points qui dépassent du contour, "
-                    "dans l'axe de visée, sont des copies dues aux trajets multiples : un écho qui a rebondi sur la "
-                    "surface ou le fond revient plus tard et paraît donc plus loin."]),
-                html.Div(className="hint pad", children=[
-                    html.B("Comparaison PPI / SAS dans les axes du sonar "),
-                    "(vertical = distance depuis le sonar, horizontal = travers) :"]),
-                dcc.Graph(figure=ia2_sas_figure(sa), config={"displaylogo": False}),
+                    html.B("① Brut. "),
+                    "Chaque ligne horizontale est un ping, avec le bruit. Le sous-marin y apparaît sur presque "
+                    "toutes les lignes : un ping seul sait à quelle distance il est, mais pas où il est le long de "
+                    "la route, car le faisceau fait " + f"{c['beam_m']:.0f} m de large à cette distance. ",
+                    html.B("② Traité. "),
+                    "L'addition des pings en phase concentre l'énergie : précision de "
+                    f"{c['res_r']:.2g} m en distance × {c['res_az']:.1f} m le long de la route. L'écho gagne environ "
+                    f"{10 * np.log10(0.73 * c['n']):.0f} dB, le bruit non. Même échelle de couleur : 0 dB = bruit "
+                    "moyen, blanc = 30 dB au-dessus (le sous-marin est saturé, pour que le bruit reste visible). "
+                    "Pointillés : contour réel du sous-marin. Les copies décalées dans l'axe de visée viennent des "
+                    "trajets multiples (un écho qui a rebondi revient plus tard, donc paraît plus loin)."]),
+                html.Div(className="row", children=[
+                    html.Div(className="grow", children=[dcc.Graph(figure=sas_depth_figure(sa),
+                                                                   config={"displaylogo": False})]),
+                    html.Div(className="side", children=[html.Div(className="hint pad", children=[
+                        html.B("③ Profondeur estimée. "),
+                        "Deux récepteurs l'un au-dessus de l'autre, 10 cm d'écart. Un écho qui arrive d'en dessous "
+                        "touche d'abord celui du bas : le déphasage entre les deux images SAS donne l'angle vertical, "
+                        "donc la profondeur, en supposant une trajectoire en ligne droite.",
+                        html.Br(), html.Br(),
+                        "Un écho qui a rebondi sur le fond semble venir de sous le fond (son « image ») ; un écho "
+                        "rebondi en surface semble venir du ciel. On le reconnaît ainsi, et on corrige : "
+                        "z = 2 × fond − z apparente, ou z = − z apparente. Quand plusieurs trajets arrivent au même "
+                        "moment, leurs phases se mélangent et l'estimation devient fausse : c'est une vraie limite.",
+                        html.Br(), html.Br(),
+                        html.B(f"Vérité : sous-marin à {g['z_true']:.0f} m, fond à {g['z_bottom']:.0f} m."),
+                    ]), html.Table(className="table", children=rows)]),
+                ]),
             ])
     elif tab == "depth":
         ref = PINGS.get(ref_key) if ref_key else None
@@ -837,13 +844,16 @@ def ia_body(a):
     cards.append(html.Div(className="ia-verdict", children=[html.Div("Vérité terrain", className="kpi-label"),
                                                             *[html.Div(i, className="ia-text small") for i in info]]))
     # tableau des candidats
-    head = html.Tr([html.Th(h) for h in ("#", "relèvement", "distance", "niveau", "prédiction", "P(sous-marin)", "vérité")])
+    head = html.Tr([html.Th(h) for h in ("#", "relèvement", "distance", "niveau", "profondeur estimée / fond",
+                                         "prédiction", "P(sous-marin)", "vérité")])
     rows = []
     for i, c in enumerate(cands, 1):
         pred = IA_CLASSES[c["pred"]] if c.get("pred") is not None else "—"
         ok = c.get("pred") == c["truth"] if c.get("pred") is not None else None
         rows.append(html.Tr([html.Td(str(i)), html.Td(f"{c['brg']:.0f}°"), html.Td(f"{c['r'] / 1000:.2f} km"),
-                             html.Td(f"{c['db']:.0f} dB"), html.Td(pred),
+                             html.Td(f"{c['db']:.0f} dB"),
+                             html.Td(f"{c['z_est']:.0f} m / {c['z_bottom']:.0f} m" if "z_est" in c else "—"),
+                             html.Td(pred),
                              html.Td(f"{c['probs'][IA_SUB]:.2f}" if "probs" in c else "—"),
                              html.Td(IA_CLASSES[c["truth"]] + ("" if ok is None else (" ✓" if ok else " ✗")))]))
     table = html.Table(className="table", children=[head, *rows]) if cands else html.Div(

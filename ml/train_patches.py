@@ -1,7 +1,12 @@
 """
-Entraîne le CNN de vignettes (v2, 4 classes).
+Entraîne le classifieur de vignettes (4 classes).
 
-    python ml/train_patches.py data/ml2 --epochs 30
+    python ml/train_patches.py data/ml3 --epochs 30                         # PPI + SAS + profondeur (v3)
+    python ml/train_patches.py data/ml3 --inputs ppi --epochs 30            # PPI seul (comme la v2)
+    python ml/train_patches.py data/ml3 --inputs ppi,sas --epochs 30        # PPI + SAS
+
+--inputs choisit les entrées : ppi (vignette PPI), sas (vignette SAS), depth (profondeur estimée,
+fond, hauteur au-dessus du fond). Comparer les trois modèles = étude d'ablation.
 
 Attend <dossier>/train et <dossier>/val (ml/generate_patches.py).
 Écrit <dossier>/runs/<nom>/ : best.pth, history.csv.
@@ -21,7 +26,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ml.model_patch import PatchCNN  # noqa: E402
+from ml.model_patch import FusionCNN, model_inputs  # noqa: E402
 from ml.objects import SUB  # noqa: E402
 
 
@@ -34,11 +39,14 @@ def roc_auc(score, y):
 
 
 class Patches(Dataset):
-    """Augmentation : miroir en relèvement (bâbord/tribord). Jamais en distance."""
+    """Vignettes PPI (X), SAS (S) et profondeur (F). Augmentation : miroir bâbord/tribord
+    (relèvement du PPI et travers du SAS ensemble). Jamais en distance."""
 
     def __init__(self, folder, augment=False):
         d = np.load(Path(folder) / "data.npz")
         self.X, self.y = d["X"], d["y"].astype(np.int64)
+        self.S = d["S"] if "S" in d.files else None
+        self.F = d["F"] if "F" in d.files else None
         self.augment = augment
 
     def __len__(self):
@@ -46,15 +54,23 @@ class Patches(Dataset):
 
     def __getitem__(self, i):
         x = self.X[i].astype(np.float32)
+        s = self.S[i].astype(np.float32) if self.S is not None else np.zeros((1, 1), np.float32)
+        f = self.F[i].astype(np.float32) if self.F is not None else np.zeros(3, np.float32)
         if self.augment and np.random.rand() < 0.5:
             x = x[::-1].copy()
-        return torch.from_numpy(x)[None], int(self.y[i])
+            if self.S is not None:
+                s = s[:, ::-1].copy()
+        return torch.from_numpy(x)[None], torch.from_numpy(s)[None], torch.from_numpy(f), int(self.y[i])
 
 
 @torch.no_grad()
 def predict(model, loader, device):
     model.eval()
-    return np.concatenate([torch.softmax(model(x.to(device)), 1).cpu().numpy() for x, _ in loader])
+    out = []
+    for x, s, fd, _ in loader:
+        out.append(torch.softmax(model(**model_inputs(model, x.to(device), s.to(device), fd.to(device))), 1)
+                   .cpu().numpy())
+    return np.concatenate(out)
 
 
 def main():
@@ -64,7 +80,8 @@ def main():
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--patience", type=int, default=7)
-    ap.add_argument("--name", default="cnn_vignettes")
+    ap.add_argument("--inputs", default="ppi,sas,depth", help="entrées parmi ppi, sas, depth (séparées par des virgules)")
+    ap.add_argument("--name", default=None, help="nom du dossier de sortie (défaut : d'après les entrées)")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     torch.manual_seed(a.seed)
@@ -72,14 +89,19 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     root = Path(a.data)
     tr, va = Patches(root / "train", augment=True), Patches(root / "val")
-    print(f"train : {len(tr)} vignettes · val : {len(va)} · {device}")
+    inputs = tuple(k.strip() for k in a.inputs.split(",") if k.strip())
+    if ("sas" in inputs and tr.S is None) or ("depth" in inputs and tr.F is None):
+        raise SystemExit("Ce jeu de données n'a pas les entrées SAS/profondeur : régénérez-le avec "
+                         "ml/generate_patches.py, ou utilisez --inputs ppi.")
+    name = a.name or "+".join(inputs)
+    print(f"train : {len(tr)} vignettes · val : {len(va)} · entrées : {', '.join(inputs)} · {device}")
     tr_dl = DataLoader(tr, batch_size=a.batch, shuffle=True)
     va_dl = DataLoader(va, batch_size=512)
-    model = PatchCNN().to(device)
+    model = FusionCNN(inputs=inputs).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-3)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=a.epochs)
     loss_fn = torch.nn.CrossEntropyLoss(label_smoothing=0.05)
-    out = root / "runs" / a.name
+    out = root / "runs" / name
     out.mkdir(parents=True, exist_ok=True)
     f = open(out / "history.csv", "w", newline="")
     w = csv.writer(f)
@@ -89,10 +111,10 @@ def main():
         t0 = time.time()
         model.train()
         tot = n = 0
-        for x, y in tr_dl:
-            x, y = x.to(device), y.to(device)
+        for x, s_, fd, y in tr_dl:
+            y = y.to(device)
             opt.zero_grad()
-            loss = loss_fn(model(x), y)
+            loss = loss_fn(model(**model_inputs(model, x.to(device), s_.to(device), fd.to(device))), y)
             loss.backward()
             opt.step()
             tot += loss.item() * len(y)
@@ -110,7 +132,8 @@ def main():
         flag = ""
         if auc > best:
             best, wait, flag = auc, 0, "  ← meilleur"
-            torch.save(dict(state_dict=model.state_dict(), config=dict(model="PatchCNN", n_classes=4),
+            torch.save(dict(state_dict=model.state_dict(),
+                            config=dict(model="FusionCNN", inputs=list(inputs), n_classes=4),
                             epoch=ep, val_auc=auc, val_acc=acc), out / "best.pth")
         else:
             wait += 1

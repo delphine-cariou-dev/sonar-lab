@@ -24,10 +24,10 @@ P_DBRG, P_DR = 1.0, 4.0      # pas : 1° et 4 m
 DB_LO, DB_HI = -5.0, 50.0    # dynamique stockée (dB au-dessus du bruit moyen)
 
 # Types d'impulsion du jeu de données : (nom, Tp s, B Hz, sonar)
-PULSES = {
-    0: dict(nom="coque CW 100 ms", Tp=0.1, B=10.0, pulse="CW"),
-    1: dict(nom="coque LFM 200 ms · 1 kHz", Tp=0.2, B=1000.0, pulse="LFM"),
-    2: dict(nom="remorqué LFM 1 s · 500 Hz", Tp=1.0, B=500.0, pulse="LFM"),
+PULSES = {   # f0 : fréquence centrale (Hz) ; z_sonar : immersion de l'antenne (m), None = tirée au hasard
+    0: dict(nom="coque CW 100 ms", Tp=0.1, B=10.0, pulse="CW", f0=7000.0, z_sonar=7.0),
+    1: dict(nom="coque LFM 200 ms · 1 kHz", Tp=0.2, B=1000.0, pulse="LFM", f0=7000.0, z_sonar=7.0),
+    2: dict(nom="remorqué LFM 1 s · 500 Hz", Tp=1.0, B=500.0, pulse="LFM", f0=1500.0, z_sonar=None),
 }
 
 

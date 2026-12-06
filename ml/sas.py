@@ -22,6 +22,13 @@ Simulation ici (rétroprojection, *backprojection*) :
      qui baisse les lobes secondaires au prix d'une résolution un peu moins fine).
 Hypothèses : trajectoire parfaitement rectiligne et connue (pas d'erreur de navigation),
 milieu homogène dans la petite zone, cible immobile pendant l'acquisition.
+
+Profondeur (SAS interférométrique) : deux récepteurs l'un au-dessus de l'autre, écartés de D_V.
+Un écho arrivant avec l'angle vertical θ (vers le bas) atteint le récepteur du bas avec un
+déphasage Δφ = 2π·D_V·sin θ / λ. Sur les deux images SAS, la phase de I1·conj(I2) donne Δφ,
+donc θ, donc la profondeur : z = z_sonar + R·tan θ (trajet en ligne droite, sans réfraction).
+Un écho qui a rebondi sur la surface ou le fond arrive avec l'angle de son « image » : sa
+profondeur apparente est fausse (au-dessus de la surface ou sous le fond), ce qui le trahit.
 """
 from __future__ import annotations
 
@@ -31,6 +38,7 @@ C = 1500.0
 HALF = 64.0          # demi-largeur de l'image (m) : 128 m × 128 m
 PIX = 1.0            # pixel (m)
 N_MAX = 160          # nombre maximal de pings (coût de calcul)
+D_V = 0.1            # écart vertical entre les deux récepteurs (m) : < λ/2 jusqu'à 7 kHz, donc aucune ambiguïté de phase
 
 
 def sas_geometry(f0_hz, r0):
@@ -42,7 +50,8 @@ def sas_geometry(f0_hz, r0):
     return lam, D, L_sa, n
 
 
-def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None, half=HALF, noise=True):
+def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None, half=HALF, noise=True,
+              interfero=False, z_sonar=7.0, record_raw=False):
     # info["db_clean"] : la même image sans bruit (signal seul), calculée dans la même boucle
     """points_local : liste (dr, dx, P) autour du centre (dr le long de la visée, dx en travers, vers la droite
     vu du sonar ; P puissance par ping en unités de bruit). Renvoie (x, y, dB, info).
@@ -63,29 +72,123 @@ def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None, half
     # cases de distance fines pour le signal de chaque ping
     reach = half * 1.42 + 40                          # coins de l'image (grille tournée en Est/Nord)
     rb = np.arange(-reach, reach, min(0.25, dres / 3))
-    pts = np.asarray([p for p in points_local if abs(p[0]) < reach and abs(p[1]) < reach], dtype=float)
+    pts = np.asarray([tuple(p) + (0.0,) * (4 - len(p)) for p in points_local
+                      if abs(p[0]) < reach and abs(p[1]) < reach], dtype=float).reshape(-1, 4)
     X, RHO = X.astype(np.float32), RHO.astype(np.float32)        # simple précision : 2× plus rapide
+    acc_2 = np.zeros(X.shape, dtype=np.complex64)    # récepteur du bas (signal + bruit), pour l'interférométrie
     acc_s = np.zeros(X.shape, dtype=np.complex64)    # signal seul
     acc_n = np.zeros(X.shape, dtype=np.complex64)    # bruit seul (les deux s'additionnent : traitement linéaire)
     win = np.hamming(n)                                          # pondération : lobes secondaires plus bas
+    raw = []                                         # données brutes : |signal + bruit|² de chaque ping
+    step = max(1, int(round(1.0 / (rb[1] - rb[0]))))   # (une case par mètre pour l'affichage)
     for uk, wk in zip(u, win):
         Rp = np.hypot(np.float32(r0) + RHO, X - np.float32(uk))
         # phase calculée sur l'écart à r0 (petit nombre) : la simple précision reste exacte
         ph = (wk * np.exp(1j * (4 * np.pi * r0 / lam % (2 * np.pi)))) * np.exp(
             np.complex64(4j * np.pi / lam) * (Rp - np.float32(r0)))
+        def bp(d):
+            return ph * (np.interp(Rp - r0, rb, d.real) + 1j * np.interp(Rp - r0, rb, d.imag))
+        dn = np.zeros(rb.size, dtype=complex)
         if noise:
             dn = (rng.standard_normal(rb.size) + 1j * rng.standard_normal(rb.size)) / np.sqrt(2)
-            acc_n += ph * (np.interp(Rp - r0, rb, dn.real) + 1j * np.interp(Rp - r0, rb, dn.imag))
+            acc_n += bp(dn)
+            if interfero:
+                acc_2 += bp((rng.standard_normal(rb.size) + 1j * rng.standard_normal(rb.size)) / np.sqrt(2))
         if len(pts):
             Rs = np.hypot(r0 + pts[:, 0], pts[:, 1] - uk)
             theta = (pts[:, 1] - uk) / Rs
             amp = np.sqrt(pts[:, 2]) * np.sinc(D * theta / lam)    # diagramme de l'antenne physique
             env = np.sinc((rb[:, None] - (Rs - r0)[None, :]) / dres) ** 2   # compression pondérée (lobes -26 dB)
-            ds = env @ (amp * np.exp(-4j * np.pi * (Rs - r0) / lam) * np.exp(-1j * (4 * np.pi * r0 / lam % (2 * np.pi))))
-            acc_s += ph * (np.interp(Rp - r0, rb, ds.real) + 1j * np.interp(Rp - r0, rb, ds.imag))
+            cplx = amp * np.exp(-4j * np.pi * (Rs - r0) / lam) * np.exp(-1j * (4 * np.pi * r0 / lam % (2 * np.pi)))
+            ds = env @ cplx
+            acc_s += bp(ds)
+            if record_raw:
+                raw.append(np.abs(ds + dn)[::step] ** 2)
+            if interfero:                                         # récepteur du bas : déphasage selon l'angle vertical
+                acc_2 += bp(env @ (cplx * np.exp(2j * np.pi * D_V * np.sin(pts[:, 3]) / lam)))
     norm = np.sum(win ** 2)                                      # bruit seul : niveau moyen 1 (0 dB)
     img = np.abs(acc_s + acc_n) ** 2 / norm
     img_clean = np.abs(acc_s) ** 2 / norm
+    depth = None
+    if interfero:                                                # carte de profondeur, pixel par pixel
+        dphi = np.angle((acc_s + acc_n) * np.conj(acc_2))
+        dphi = -dphi                                             # convention : récepteur du bas en avance
+        sin_t = np.clip(dphi * lam / (2 * np.pi * D_V), -0.99, 0.99)
+        depth = z_sonar + (r0 + RHO) * np.tan(np.arcsin(sin_t))
+    if record_raw and not raw:
+        raw = [np.ones(rb[::step].size)] * n
     info = dict(D=D, L_sa=L_sa, n=n, res_az=D / 2, res_r=dres, lam=lam,
-                res_az_real=r0 * lam / D, db_clean=10 * np.log10(np.maximum(img_clean, 1e-6)))
+                res_az_real=r0 * lam / D, db_clean=10 * np.log10(np.maximum(img_clean, 1e-6)), depth=depth)
+    if record_raw:                                   # pings bruts : distance × position du porteur
+        info.update(raw_db=10 * np.log10(np.maximum(np.array(raw), 1e-6)), raw_r=rb[::step], raw_u=u)
     return x, rho, 10 * np.log10(np.maximum(img, 1e-6)), info
+
+
+# ---------------------------------------------------------------------------
+# SAS « rapide » pour l'apprentissage : image d'une antenne synthétique parfaitement focalisée
+# ---------------------------------------------------------------------------
+# Pour des points brillants, l'image focalisée est la somme des réponses impulsionnelles (PSF) :
+# un pic de largeur res_r en distance et D/2 le long de la route, avec la phase de chaque point.
+# C'est ce que donne la rétroprojection ci-dessus (à la pondération près), en mille fois plus rapide :
+# indispensable pour fabriquer des dizaines de milliers de vignettes.
+SAS_N, SAS_PIX = 64, 2.0          # vignette SAS : 64 × 64 pixels de 2 m (128 m × 128 m)
+
+
+def depth_from_pair(I1, I2, lam, r, z_sonar, frac_db=6.0):
+    """Profondeur estimée d'un écho : phase de Σ I1·conj(I2) sur les pixels à moins de frac_db du maximum."""
+    p = np.abs(I1) ** 2
+    i, j = np.unravel_index(np.argmax(p), p.shape)              # autour du pixel le plus fort seulement :
+    win = np.zeros_like(p, dtype=bool)                          # une copie multitrajet plus loin a un autre angle
+    win[max(i - 4, 0):i + 5, max(j - 4, 0):j + 5] = True
+    m = win & (p >= p.max() * 10 ** (-frac_db / 10))
+    dphi = -np.angle(np.sum(I1[m] * np.conj(I2[m])))
+    sin_t = np.clip(dphi * lam / (2 * np.pi * D_V), -0.99, 0.99)
+    return float(z_sonar + r * np.tan(np.arcsin(sin_t)))
+
+
+def sas_fast(points_local, r0, f0_hz, pulse, Tp, B, rng, z_sonar=7.0, bw_h_deg=10.0):
+    """Vignette SAS (dB au-dessus du bruit, [SAS_N distance, SAS_N travers]) + profondeur estimée.
+
+    points_local : (dr, dx, P par ping en unités de bruit, angle vertical rad).
+    Recherche du pic : l'écho n'est localisé par le PPI qu'à un faisceau près en travers ; on calcule donc
+    une bande SAS sur toute la largeur du faisceau, on repère l'objet le plus fort et on recadre dessus."""
+    lam, D, L_sa, n = sas_geometry(f0_hz, r0)
+    gain = 0.73 * n                                   # gain cohérent des n pings (fenêtre de Hamming)
+    res_r = max(C * Tp / 2 if pulse == "CW" else C / (2 * B), SAS_PIX / 2)
+    res_x = max(D / 2, SAS_PIX / 2)
+    half_x = min(r0 * np.tan(np.radians(bw_h_deg / 2)), 600.0)
+    rows = (np.arange(SAS_N) - SAS_N / 2 + 0.5) * SAS_PIX
+    cols = np.arange(-half_x, half_x + SAS_PIX / 2, SAS_PIX)
+    pts = np.asarray([tuple(p) + (0.0,) * (4 - len(p)) for p in points_local
+                      if abs(p[0]) < SAS_N * SAS_PIX and abs(p[1]) < half_x + 50], dtype=float).reshape(-1, 4)
+    shape = (rows.size, cols.size)
+    I1 = (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)) / np.sqrt(2)
+    I2 = (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)) / np.sqrt(2)
+    if len(pts):
+        a = np.sqrt(pts[:, 2] * gain) * np.exp(1j * rng.uniform(0, 2 * np.pi, len(pts)))
+        Pr = np.sinc((rows[:, None] - pts[None, :, 0]) / res_r) ** 2          # [rows, pts]
+        Px = np.sinc((cols[:, None] - pts[None, :, 1]) / res_x) ** 2          # [cols, pts]
+        I1 = I1 + (Pr * a) @ Px.T
+        a2 = a * np.exp(2j * np.pi * D_V * np.sin(pts[:, 3]) / lam)
+        I2 = I2 + (Pr * a2) @ Px.T
+    # recadrage sur l'objet le plus fort (énergie lissée sur 20 m en travers)
+    e = np.convolve((np.abs(I1) ** 2).sum(0), np.ones(10), mode="same")
+    c0 = int(np.clip(np.argmax(e), SAS_N // 2, cols.size - SAS_N // 2))
+    sl = slice(c0 - SAS_N // 2, c0 + SAS_N // 2)
+    J1, J2 = I1[:, sl], I2[:, sl]
+    z_est = depth_from_pair(J1, J2, lam, r0, z_sonar)
+    db = 10 * np.log10(np.maximum(np.abs(J1) ** 2, 1e-6))
+    return db, z_est, dict(res_r=res_r, res_x=res_x, gain_db=10 * np.log10(gain), x_center=float(cols[c0]))
+
+
+SAS_DB_LO, SAS_DB_HI = -5.0, 75.0
+
+
+def sas_to_unit(db):
+    return np.clip((db - SAS_DB_LO) / (SAS_DB_HI - SAS_DB_LO), 0, 1).astype(np.float16)
+
+
+def depth_features(z_est, z_bottom):
+    """Entrées « profondeur » du réseau : profondeur estimée, profondeur du fond, hauteur au-dessus du fond."""
+    return np.array([np.clip(z_est / 1000.0, -1, 5), z_bottom / 1000.0,
+                     np.clip((z_bottom - z_est) / 100.0, -5, 10)], dtype=np.float32)

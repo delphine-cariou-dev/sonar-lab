@@ -65,13 +65,20 @@ def school(rng):
 MAKERS = {SUB: submarine, WRECK: wreck, SCHOOL: school}
 
 
+DIRECT, VIA_SURFACE, VIA_BOTTOM = 0, 1, 2
+
+
 def with_multipath(points, rng):
-    """Même modèle de trajets multiples pour tous : 0-3 copies retardées de 5-150 m, -2 à -12 dB."""
-    out = list(points)
+    """Même modèle de trajets multiples pour tous : 0-3 copies retardées de 5-150 m, -2 à -12 dB.
+
+    Chaque point reçoit un 4e champ : le trajet de retour (DIRECT, VIA_SURFACE ou VIA_BOTTOM), qui fixe
+    l'angle vertical d'arrivée sur le sonar (utile à l'interférométrie)."""
+    out = [(dr, dx, w, DIRECT) for dr, dx, w in points]
     for _ in range(int(rng.integers(0, 4))):
         delay = rng.uniform(5.0, 150.0)
         g = 10 ** (rng.uniform(-12.0, -2.0) / 10.0)
-        out += [(dr + delay, dx, w * g) for dr, dx, w in points]
+        path = int(rng.choice([VIA_SURFACE, VIA_BOTTOM]))
+        out += [(dr + delay, dx, w * g, path) for dr, dx, w in points]
     return out
 
 
@@ -80,6 +87,23 @@ def make(kind, rng):
     return with_multipath(pts, rng), info
 
 
-def to_absolute(points, brg0_deg, r0_m, power_total):
-    """Points relatifs -> (relèvement °, distance m, puissance) autour de (brg0, r0)."""
-    return [(brg0_deg + np.degrees(dx / max(r0_m, 1.0)), r0_m + dr, power_total * w) for dr, dx, w in points]
+def elevation(path, z_obj, z_sonar, z_bottom, r):
+    """Angle vertical d'arrivée (rad, positif vers le bas) par la méthode des images, fond plat, sans réfraction.
+
+    direct : la cible elle-même ; via surface : son image au-dessus de la surface (-z) ;
+    via fond : son image sous le fond (2·fond - z)."""
+    z_img = {DIRECT: z_obj, VIA_SURFACE: -z_obj, VIA_BOTTOM: 2 * z_bottom - z_obj}[path]
+    return float(np.arctan2(z_img - z_sonar, r))
+
+
+def to_absolute(points, brg0_deg, r0_m, power_total, elev=None):
+    """Points relatifs -> (relèvement °, distance m, puissance, angle vertical rad) autour de (brg0, r0).
+
+    elev : fonction trajet -> angle vertical (ou nombre) ; None = 0."""
+    out = []
+    for p in points:
+        dr, dx, w = p[:3]
+        path = p[3] if len(p) > 3 else DIRECT
+        e = 0.0 if elev is None else (elev(path) if callable(elev) else float(elev))
+        out.append((brg0_deg + np.degrees(dx / max(r0_m, 1.0)), r0_m + dr, power_total * w, e))
+    return out

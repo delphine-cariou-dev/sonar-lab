@@ -23,8 +23,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .objects import CLASSES, NOISE, SCHOOL, SUB, WRECK, make, submarine, to_absolute
+from .objects import CLASSES, NOISE, SCHOOL, SUB, WRECK, elevation, make, submarine, to_absolute
 from .patches import P_DBRG, P_DR, patch_grid, render
+from .sas import sas_fast
 from .synth import Scene
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,8 +40,9 @@ SAS_HALF = 150.0           # demi-largeur de la vue SAS de dessus (m) : 300 m ×
 
 
 def find_checkpoint():
-    """Dernier modèle de vignettes entraîné : data/ml2*/runs/*/best.pth, ou None."""
-    c = sorted((ROOT / "data").glob("ml2*/runs/*/best.pth"), key=lambda p: p.stat().st_mtime)
+    """Dernier modèle de vignettes entraîné : data/ml2*/runs/*/best.pth ou data/ml3*/runs/*/best.pth, ou None."""
+    c = sorted([*(ROOT / "data").glob("ml2*/runs/*/best.pth"), *(ROOT / "data").glob("ml3*/runs/*/best.pth")],
+               key=lambda p: p.stat().st_mtime)
     return c[-1] if c else None
 
 
@@ -56,10 +58,10 @@ def sub_threshold(ckpt):
 @lru_cache(maxsize=2)
 def _load(ckpt_str, mtime):
     import torch
-    from .model_patch import PatchCNN
+    from .model_patch import build_model
     device = "cuda" if torch.cuda.is_available() else "cpu"
     st = torch.load(ckpt_str, map_location=device)
-    m = PatchCNN().to(device)
+    m = build_model(st.get("config", {})).to(device)
     m.load_state_dict(st["state_dict"])
     m.eval()
     return m, device, float(st.get("val_auc", np.nan))
@@ -72,7 +74,22 @@ def _cap(pts):
     if snr <= SNR_CAP:
         return pts, snr, False
     f = 10 ** ((SNR_CAP - snr) / 10.0)
-    return [(b, r, P * f) for b, r, P in pts], snr, True
+    return [(p[0], p[1], p[2] * f, *p[3:]) for p in pts], snr, True
+
+
+def return_elevation(retour, z_obj, z_sonar, z_bottom, r):
+    """Angle vertical d'arrivée du trajet de retour « nSmF » (n rebonds en surface, m sur le fond),
+    par la méthode des images (fond plat, sans réfraction)."""
+    nS, nF = int(retour.split("S")[0]), int(retour.split("S")[1].rstrip("F"))
+    if nS == nF == 0:
+        z_img = z_obj
+    elif nF > nS:                                   # dernier rebond sur le fond : arrive par en dessous
+        z_img = 2 * nF * z_bottom - z_obj
+    elif nS > nF:                                   # dernier rebond en surface : arrive par au-dessus
+        z_img = -(2 * nF * z_bottom + z_obj)
+    else:
+        z_img = 2 * nF * z_bottom + z_obj
+    return float(np.arctan2(z_img - z_sonar, r))
 
 
 def build_scene(res, decoys=True, seed=0):
@@ -84,13 +101,17 @@ def build_scene(res, decoys=True, seed=0):
     r_sub = C * max(res["arrivals"], key=lambda a: a["level"])["t"] / 2.0 if res["arrivals"] else res["geo"]["dist"]
     R = float(np.clip(r_sub + 2000.0, R_MIN_SCREEN, 25000.0))
     # sous-marin : forme commune (ml/objects.py), une copie par trajet réel du ping
+    z_sonar = float(res["params"].get("z_src", 7.0))
+    z_sub = float(res["stamp"]["sub"]["depth"])
+    zb_sub = scene.bottom_at(res["geo"]["dist"])
     if res["arrivals"]:
         shape, info = submarine(rng, length=100.0, aspect=res["geo"]["aspect"])
         pts = []
         for a in res["arrivals"]:
-            pts += to_absolute(shape, scene.brg_sub, C * a["t"] / 2.0, 10 ** (a["level"] / 10.0) / noise)
+            el = return_elevation(a["retour"], z_sub, z_sonar, zb_sub, res["geo"]["dist"])
+            pts += to_absolute(shape, scene.brg_sub, C * a["t"] / 2.0, 10 ** (a["level"] / 10.0) / noise, elev=el)
         a0 = max(res["arrivals"], key=lambda a: a["level"])
-        objects.append(dict(kind=SUB, brg=scene.brg_sub % 360, r=C * a0["t"] / 2.0, pts=pts,
+        objects.append(dict(kind=SUB, brg=scene.brg_sub % 360, r=C * a0["t"] / 2.0, pts=pts, z=z_sub, z_bottom=zb_sub,
                             rs=[C * a["t"] / 2.0 for a in res["arrivals"]]))   # un écho par trajet
     if decoys:
         for kind, n in ((WRECK, rng.integers(1, 3)), (SCHOOL, rng.integers(1, 3))):
@@ -100,12 +121,14 @@ def build_scene(res, decoys=True, seed=0):
                 ts = rng.uniform(5, 20) if kind == WRECK else rng.uniform(-10, 12)
                 r_app, P = scene.echo_at(r, z, ts)
                 rel, _ = make(kind, rng)
-                objects.append(dict(kind=kind, brg=brg, r=r_app, pts=to_absolute(rel, brg, r_app, P / noise)))
+                zb = scene.bottom_at(r)
+                objects.append(dict(kind=kind, brg=brg, r=r_app, z=z, z_bottom=zb, pts=to_absolute(
+                    rel, brg, r_app, P / noise, elev=lambda path, z=z, zb=zb, r=r: elevation(path, z, z_sonar, zb, r))))
     for o in objects:
         o["pts"], o["snr"], o["capped"] = _cap(o["pts"])
     p = res["params"]
     sig = dict(R=R, hw=scene.half_width, fs=scene.fs, bw_h=scene.bw_h, pulse=p["pulse"], Tp=p["Tp"], B=p["B"],
-               noise_added=scene.noise_added)
+               noise_added=scene.noise_added, z_sonar=z_sonar, f0=p["f0"], bottom=scene.bottom_at)
     return objects, sig, rng
 
 
@@ -154,6 +177,11 @@ def stage2(objects, sig, cands, rng):
         beams, r_edges = patch_grid(c["brg"], max(c["r"], 140.0))
         c["patch_db"] = render(pts, beams, r_edges, sig["hw"], sig["bw_h"], sig["fs"], rng)
         c["truth"] = _associate(c, objects)
+        # SAS interférométrique autour du candidat (même calcul que pour le jeu d'entraînement)
+        loc = [(r - c["r"], c["r"] * np.radians((b - c["brg"] + 180) % 360 - 180), P, e) for b, r, P, e in pts]
+        c["sas_db"], c["z_est"], _ = sas_fast(loc, c["r"], sig["f0"], sig["pulse"], sig["Tp"], sig["B"], rng,
+                                              z_sonar=sig["z_sonar"], bw_h_deg=sig["bw_h"])
+        c["z_bottom"] = float(sig["bottom"](c["r"]))
     return cands
 
 
@@ -162,16 +190,45 @@ def add_sas(objects, sig, cands, f0_hz, rng, n_max=3):
     from .sas import sas_image
     pts = [q for o in objects for q in o["pts"]]
     for c in sorted(cands, key=lambda c: -c["db"])[:n_max]:
-        loc = [(r - c["r"], c["r"] * np.radians((b - c["brg"] + 180) % 360 - 180), P) for b, r, P in pts]
+        loc = [(r - c["r"], c["r"] * np.radians((b - c["brg"] + 180) % 360 - 180), P, e) for b, r, P, e in pts]
         # Le PPI ne localise l'écho qu'à un faisceau près (centaines de mètres en travers) : on centre l'image
         # SAS sur l'écho le plus fort de cette zone, comme on chercherait l'objet dans la bande imagée par le SAS.
         near = [q for q in loc if abs(q[0]) < 128 and abs(q[1]) < c["r"] * np.radians(sig["bw_h"])]
         x0 = float(np.average([q[1] for q in near], weights=[q[2] for q in near])) if near else 0.0
-        loc = [(dr, dx - x0, P) for dr, dx, P in loc]
+        loc = [(dr, dx - x0, P, e) for dr, dx, P, e in loc]
         x, rho, db, info = sas_image(loc, c["r"], f0_hz, sig["pulse"], sig["Tp"], sig["B"], rng)
         info["beam_m"] = c["r"] * np.radians(sig["bw_h"])           # largeur d'un faisceau PPI à cette distance
-        info.pop("db_clean")
-        c["sas"] = dict(x=x, rho=rho, db=db, **{k: float(v) for k, v in info.items()})
+        c["sas"] = dict(x=x, rho=rho, db=db, **{k: float(v) for k, v in info.items()
+                                               if np.isscalar(v)})
+
+
+def interpret_echoes(east, north, db, depth, z_bottom, max_echoes=4):
+    """Repère les échos les plus forts de l'image SAS et lit leur profondeur apparente.
+
+    Profondeur apparente (interférométrie, ligne droite) :
+      * entre la surface et le fond -> trajet direct : c'est la profondeur de l'objet ;
+      * sous le fond -> l'écho a rebondi sur le fond, on voit son « image » : z = 2·fond − z_app ;
+      * au-dessus de la surface -> rebond en surface : z = −z_app."""
+    d = db.copy()
+    out = []
+    top = d.max()
+    while len(out) < max_echoes:
+        i, j = np.unravel_index(np.argmax(d), d.shape)
+        if d[i, j] < max(15.0, top - 20.0):
+            break
+        sl = (slice(max(i - 6, 0), i + 7), slice(max(j - 6, 0), j + 7))
+        w = db[sl] >= db[i, j] - 6
+        z_app = float(np.median(depth[sl][w]))
+        if z_app > z_bottom + 15:
+            trajet, z_corr = "via le fond", 2 * z_bottom - z_app
+        elif z_app < -15:
+            trajet, z_corr = "via la surface", -z_app
+        else:
+            trajet, z_corr = "direct", z_app
+        out.append(dict(east=float(east[j]), north=float(north[i]), db=float(db[i, j]), z_app=z_app,
+                        trajet=trajet, z_corr=float(z_corr)))
+        d[max(i - 20, 0):i + 21, max(j - 20, 0):j + 21] = -99       # on passe à l'écho suivant
+    return out
 
 
 def sas_for_ping(res, seed=0):
@@ -186,15 +243,22 @@ def sas_for_ping(res, seed=0):
     # même image, en coordonnées Est/Nord (vue de dessus) : on retrouve la forme et l'orientation du sous-marin
     from .sas import sas_image
     pts = [q for o in objects for q in o["pts"]]
-    loc = [(r - c["r"], c["r"] * np.radians((b - c["brg"] + 180) % 360 - 180), P) for b, r, P in pts]
+    loc = [(r - c["r"], c["r"] * np.radians((b - c["brg"] + 180) % 360 - 180), P, e) for b, r, P, e in pts]
     near = [q for q in loc if abs(q[0]) < 128 and abs(q[1]) < c["r"] * np.radians(sig["bw_h"])]
     x0 = float(np.average([q[1] for q in near], weights=[q[2] for q in near])) if near else 0.0
-    loc = [(dr, dx - x0, P) for dr, dx, P in loc]
+    loc = [(dr, dx - x0, P, e) for dr, dx, P, e in loc]
     e, n, db, info = sas_image(loc, c["r"], res["params"]["f0"], sig["pulse"], sig["Tp"], sig["B"], rng,
-                               bearing_deg=c["brg"], half=SAS_HALF)
-    db0 = info.pop("db_clean")
-    geo = dict(east=e, north=n, db=db, db_clean=db0, bearing=float(c["brg"]),
+                               bearing_deg=c["brg"], half=SAS_HALF, interfero=True, z_sonar=sig["z_sonar"],
+                               record_raw=True)
+    info.pop("db_clean")
+    depth = info.pop("depth")
+    raw = {k: info.pop(k) for k in ("raw_db", "raw_r", "raw_u")}
+    echoes = interpret_echoes(e, n, db, depth, sub["z_bottom"])
+    direct = [x for x in echoes if x["trajet"] == "direct"]
+    best = (direct[0] if direct else echoes[0]) if echoes else None
+    geo = dict(east=e, north=n, db=db, depth=depth, bearing=float(c["brg"]), raw=raw,
                **{k: float(v) for k, v in info.items()})
+    geo.update(echoes=echoes, z_est=best["z_corr"] if best else np.nan, z_true=sub["z"], z_bottom=sub["z_bottom"])
     return dict(cands=[c], sig=sig, snr=sub["snr"], capped=sub["capped"], geo=geo)
 
 
@@ -204,9 +268,13 @@ def classify(cands, ckpt):
     m, device, val_auc = _load(str(ckpt), Path(ckpt).stat().st_mtime)
     if not cands:
         return val_auc
+    from .model_patch import model_inputs
+    from .sas import depth_features, sas_to_unit
     x = torch.from_numpy(np.stack([to_unit(c["patch_db"]).astype(np.float32) for c in cands]))[:, None].to(device)
+    sa = torch.from_numpy(np.stack([sas_to_unit(c["sas_db"]).astype(np.float32) for c in cands]))[:, None].to(device)
+    f = torch.from_numpy(np.stack([depth_features(c["z_est"], c["z_bottom"]) for c in cands])).to(device)
     with torch.no_grad():
-        p = torch.softmax(m(x), 1).cpu().numpy()
+        p = torch.softmax(m(**model_inputs(m, x, sa, f)), 1).cpu().numpy()
     for c, pc in zip(cands, p):
         c["probs"] = pc.tolist()
     return val_auc
