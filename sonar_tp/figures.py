@@ -1295,3 +1295,33 @@ def zoom_figure(env, sub, ship, geo, towed=None):
     _style(fig, height=520, margin=dict(l=50, r=10, t=10, b=45))
     fig.update_layout(showlegend=False, plot_bgcolor=C["water"])
     return fig
+
+
+def ia2_sas_figure(a):
+    """Pour comparer : vignette PPI (ce que voit le CNN) et image SAS du même candidat, côte à côte."""
+    from ml.objects import CLASSES
+    rows = [(i, c) for i, c in enumerate(a["cands"], 1) if "sas" in c]
+    titles = []
+    for i, c in rows:
+        sa = c["sas"]
+        titles += [f"{i} · PPI, même échelle (1 faisceau = {sa['beam_m']:.0f} m ici) · {CLASSES[c['truth']]}",
+                   f"{i} · SAS · résolution {sa['res_r']:.2g} m × {sa['res_az']:.1f} m"]
+    fig = make_subplots(rows=len(rows), cols=2, subplot_titles=titles, horizontal_spacing=0.08,
+                        vertical_spacing=0.12 if len(rows) > 1 else 0.1)
+    for k, (i, c) in enumerate(rows, 1):
+        # PPI : relèvement converti en mètres transverses pour avoir la même échelle que le SAS
+        dx = np.radians(np.linspace(-16, 16, 32)) * c["r"]
+        fig.add_trace(go.Heatmap(z=np.clip(c["patch_db"].T, -5, 45), y=np.linspace(-128, 128, 64), x=dx,
+                                 colorscale=SONAR_GREEN, zmin=-3, zmax=30, showscale=False,
+                                 hovertemplate="%{x:.0f} m · %{y:.0f} m · %{z:.0f} dB<extra></extra>"), row=k, col=1)
+        sa = c["sas"]
+        top = max(30.0, float(np.max(sa["db"])) - 3)               # dynamique de 40 dB sous le maximum
+        fig.add_trace(go.Heatmap(z=np.clip(sa["db"], -5, 90), x=sa["x"], y=sa["rho"], colorscale=SONAR_GREEN,
+                                 zmin=max(-3.0, top - 40), zmax=top, showscale=False,
+                                 hovertemplate="%{x:.0f} m · %{y:.0f} m · %{z:.0f} dB<extra></extra>"), row=k, col=2)
+        fig.update_xaxes(range=[-64, 64], row=k, col=1, title="transverse (m)")
+        fig.update_yaxes(range=[-64, 64], row=k, col=1, title="distance (m)")
+        fig.update_xaxes(range=[-64, 64], row=k, col=2, title="le long de la route (m)")
+        fig.update_yaxes(range=[-64, 64], row=k, col=2)
+    _style(fig, height=330 * len(rows) + 40, margin=dict(l=55, r=10, t=40, b=40))
+    return fig

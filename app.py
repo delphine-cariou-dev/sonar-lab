@@ -23,7 +23,8 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
-from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_screen_figure,
+from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
+                              ia2_screen_figure,
                               map_figure, zoom_figure,
                               ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
@@ -805,6 +806,16 @@ def ia_body(a):
             "(sa coque) avec quelques points forts (avant, kiosque, arrière) ; une épave = quelques points "
             "irréguliers, plus courte ; un banc = un nuage étalé et granuleux. Les barres donnent les probabilités."]),
            dcc.Graph(figure=ia2_patches_figure(a), config={"displaylogo": False})] if cands else []),
+        *([html.Div(className="hint pad", children=[
+            html.B("③ Pour comparer : image SAS (sonar à antenne synthétique). "),
+            "Le classifieur n'utilise que les vignettes PPI. À gauche, la même vignette PPI à la même échelle "
+            "(128 m × 128 m) ; à droite, ce que donnerait un SAS : le porteur avance en ligne droite, émet un ping tous "
+            "les D/2 mètres et additionne les échos en phase. La résolution le long de la route devient D/2, "
+            "quelle que soit la distance : la coque apparaît en longueur ET en largeur, même vue de profil. "
+            "Hypothèses : trajectoire parfaite, cible immobile. Le SAS sert surtout à courte portée "
+            "(chasse aux mines), parce qu'il faut avancer lentement pendant l'acquisition."]),
+           dcc.Graph(figure=ia2_sas_figure(a), config={"displaylogo": False})]
+          if any("sas" in c for c in cands) else []),
     ])
 
 

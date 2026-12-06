@@ -156,6 +156,22 @@ def stage2(objects, sig, cands, rng):
     return cands
 
 
+def add_sas(objects, sig, cands, f0_hz, rng, n_max=3):
+    """Image SAS (pour comparaison visuelle, non utilisée par le classifieur) des n_max candidats les plus forts."""
+    from .sas import sas_image
+    pts = [q for o in objects for q in o["pts"]]
+    for c in sorted(cands, key=lambda c: -c["db"])[:n_max]:
+        loc = [(r - c["r"], c["r"] * np.radians((b - c["brg"] + 180) % 360 - 180), P) for b, r, P in pts]
+        # Le PPI ne localise l'écho qu'à un faisceau près (centaines de mètres en travers) : on centre l'image
+        # SAS sur l'écho le plus fort de cette zone, comme on chercherait l'objet dans la bande imagée par le SAS.
+        near = [q for q in loc if abs(q[0]) < 128 and abs(q[1]) < c["r"] * np.radians(sig["bw_h"])]
+        x0 = float(np.average([q[1] for q in near], weights=[q[2] for q in near])) if near else 0.0
+        loc = [(dr, dx - x0, P) for dr, dx, P in loc]
+        x, rho, db, info = sas_image(loc, c["r"], f0_hz, sig["pulse"], sig["Tp"], sig["B"], rng)
+        info["beam_m"] = c["r"] * np.radians(sig["bw_h"])           # largeur d'un faisceau PPI à cette distance
+        c["sas"] = dict(x=x, rho=rho, db=db, **{k: float(v) for k, v in info.items()})
+
+
 def classify(cands, ckpt):
     import torch
     from .patches import to_unit
@@ -174,6 +190,7 @@ def analyse(res, decoys=True, seed=0):
     objects, sig, rng = build_scene(res, decoys, seed)
     screen_db, cands = stage1(objects, sig, rng)
     cands = stage2(objects, sig, cands, rng)
+    add_sas(objects, sig, cands, res["params"]["f0"], rng)
     out = dict(screen_db=screen_db, cands=cands, sig=sig,
                objects=[dict(kind=o["kind"], brg=o["brg"], r=o["r"], snr=o["snr"], capped=o["capped"]) for o in objects
                         if o["snr"] > 5.0])   # un leurre posé en zone non insonifiée est invisible : on ne le montre pas
