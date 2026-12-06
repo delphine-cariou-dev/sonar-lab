@@ -146,7 +146,7 @@ def depth_from_pair(I1, I2, lam, r, z_sonar, frac_db=6.0):
     return float(z_sonar + r * np.tan(np.arcsin(sin_t)))
 
 
-def sas_fast(points_local, r0, f0_hz, pulse, Tp, B, rng, z_sonar=7.0, bw_h_deg=10.0):
+def sas_fast(points_local, r0, f0_hz, pulse, Tp, B, rng, z_sonar=7.0, bw_h_deg=10.0, z_bottom=1e4):
     """Vignette SAS (dB au-dessus du bruit, [SAS_N distance, SAS_N travers]) + profondeur estimée.
 
     points_local : (dr, dx, P par ping en unités de bruit, angle vertical rad).
@@ -163,22 +163,22 @@ def sas_fast(points_local, r0, f0_hz, pulse, Tp, B, rng, z_sonar=7.0, bw_h_deg=1
                       if abs(p[0]) < SAS_N * SAS_PIX and abs(p[1]) < half_x + 50], dtype=float).reshape(-1, 4)
     shape = (rows.size, cols.size)
     I1 = (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)) / np.sqrt(2)
-    I2 = (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)) / np.sqrt(2)
     if len(pts):
         a = np.sqrt(pts[:, 2] * gain) * np.exp(1j * rng.uniform(0, 2 * np.pi, len(pts)))
         Pr = np.sinc((rows[:, None] - pts[None, :, 0]) / res_r) ** 2          # [rows, pts]
         Px = np.sinc((cols[:, None] - pts[None, :, 1]) / res_x) ** 2          # [cols, pts]
         I1 = I1 + (Pr * a) @ Px.T
-        a2 = a * np.exp(2j * np.pi * D_V * np.sin(pts[:, 3]) / lam)
-        I2 = I2 + (Pr * a2) @ Px.T
     # recadrage sur l'objet le plus fort (énergie lissée sur 20 m en travers)
     e = np.convolve((np.abs(I1) ** 2).sum(0), np.ones(10), mode="same")
     c0 = int(np.clip(np.argmax(e), SAS_N // 2, cols.size - SAS_N // 2))
     sl = slice(c0 - SAS_N // 2, c0 + SAS_N // 2)
-    J1, J2 = I1[:, sl], I2[:, sl]
-    z_est = depth_from_pair(J1, J2, lam, r0, z_sonar)
+    J1 = I1[:, sl]
     db = 10 * np.log10(np.maximum(np.abs(J1) ** 2, 1e-6))
-    return db, z_est, dict(res_r=res_r, res_x=res_x, gain_db=10 * np.log10(gain), x_center=float(cols[c0]))
+    i, j = np.unravel_index(np.argmax(db), db.shape)
+    est = array_depth(points_local, float(rows[i]), float(cols[sl][j]), r0, lam, res_r, res_x, z_sonar,
+                      z_bottom, gain, rng, pix=SAS_PIX)
+    return db, est["z_est"], dict(res_r=res_r, res_x=res_x, gain_db=10 * np.log10(gain), x_center=float(cols[c0]),
+                                  array=est)
 
 
 SAS_DB_LO, SAS_DB_HI = -5.0, 75.0
@@ -192,3 +192,58 @@ def depth_features(z_est, z_bottom):
     """Entrées « profondeur » du réseau : profondeur estimée, profondeur du fond, hauteur au-dessus du fond."""
     return np.array([np.clip(z_est / 1000.0, -1, 5), z_bottom / 1000.0,
                      np.clip((z_bottom - z_est) / 100.0, -5, 10)], dtype=np.float32)
+
+
+# ---------------------------------------------------------------------------
+# Profondeur par antenne verticale (formation de voies en site)
+# ---------------------------------------------------------------------------
+# Deux récepteurs ne mesurent qu'UN angle : si l'écho direct et son reflet en surface arrivent en même
+# temps (miroir de Lloyd, très fréquent à longue distance), ils mesurent un angle moyen et la profondeur
+# est fausse. Une antenne verticale de M hydrophones (pas λ/2, hauteur ≈ ARRAY_H) forme des voies en site :
+# elle balaie l'angle θ et voit un pic par trajet. On garde le pic dont la profondeur est DANS l'eau.
+ARRAY_H = 6.0                      # hauteur de l'antenne verticale (m) : résolution en site ≈ λ / ARRAY_H
+
+
+def array_geometry(lam):
+    d = lam / 2
+    m = int(np.clip(np.ceil(ARRAY_H / d), 4, 64))
+    return d, m
+
+
+def array_depth(points_local, rho0, x0, r0, lam, res_r, res_x, z_sonar, z_bottom, gain, rng, half_win=4,
+                pix=1.0):
+    """Profondeur d'un écho centré en (rho0, x0) par formation de voies en site.
+
+    Renvoie dict(z_est, theta_deg, peaks=[(θ°, z, niveau dB)], scan=(θ°, P dB), direct=bool)."""
+    d, m = array_geometry(lam)
+    k = 2 * np.pi / lam
+    pts = np.asarray([tuple(p) + (0.0,) * (4 - len(p)) for p in points_local], dtype=float).reshape(-1, 4)
+    rr = rho0 + np.arange(-half_win, half_win + 1) * pix
+    xx = x0 + np.arange(-half_win, half_win + 1) * pix
+    npx = rr.size * xx.size
+    X = (rng.standard_normal((npx, m)) + 1j * rng.standard_normal((npx, m))) / np.sqrt(2)
+    if len(pts):
+        sel = (np.abs(pts[:, 0] - rho0) < 6 * res_r + 10) & (np.abs(pts[:, 1] - x0) < 6 * res_x + 10)
+        q = pts[sel]
+        if len(q):
+            a = np.sqrt(q[:, 2] * gain) * np.exp(1j * rng.uniform(0, 2 * np.pi, len(q)))
+            W = (np.sinc((rr[:, None] - q[None, :, 0]) / res_r) ** 2)[:, None, :] * \
+                (np.sinc((xx[:, None] - q[None, :, 1]) / res_x) ** 2)[None, :, :]       # [nr, nx, pts]
+            steer = np.exp(1j * k * d * np.arange(m)[None, :] * np.sin(q[:, 3])[:, None])  # [pts, m]
+            X = X + W.reshape(npx, -1) @ (a[:, None] * steer)
+    w = np.sum(np.abs(X) ** 2, 1)
+    X = X[w >= w.max() * 0.25]                       # pixels de l'écho (à moins de 6 dB du plus fort)
+    Rm = X.T @ X.conj() / len(X)                      # matrice de covariance spatiale E[x xᴴ] [m, m]
+    th = np.radians(np.arange(-60.0, 60.0001, 0.05))
+    A = np.exp(1j * k * d * np.arange(m)[:, None] * np.sin(th)[None, :])
+    P = np.real(np.sum(A.conj() * (Rm @ A), 0)) / m ** 2         # Bartlett : aᴴ(θ) R a(θ)
+    Pdb = 10 * np.log10(np.maximum(P, 1e-12))
+    loc = np.nonzero((Pdb[1:-1] > Pdb[:-2]) & (Pdb[1:-1] >= Pdb[2:]) & (Pdb[1:-1] > Pdb.max() - 10))[0] + 1
+    if not len(loc):
+        loc = np.array([int(np.argmax(Pdb))])
+    peaks = sorted([(float(np.degrees(th[i])), float(z_sonar + r0 * np.tan(th[i])), float(Pdb[i])) for i in loc],
+                   key=lambda t: -t[2])
+    inside = [p for p in peaks if -5.0 <= p[1] <= z_bottom + 5.0]
+    best = inside[0] if inside else peaks[0]
+    return dict(z_est=best[1], theta_deg=best[0], peaks=peaks, direct=bool(inside),
+                scan=(np.degrees(th), Pdb - Pdb.max()), m=m, d=d)

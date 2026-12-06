@@ -170,15 +170,20 @@ I(x,\rho) = \sum_k w_k\, d_k\big(R_k(x,\rho)\big)\, e^{\,4\pi j R_k(x,\rho)/\lam
 $$
 """,
     "interfero": r"""
-**Profondeur : interférométrie** · deux récepteurs superposés, écart d = 10 cm
+**Profondeur : formation de voies en site** · antenne verticale de M hydrophones espacés de d = λ/2 (hauteur ≈ 6 m)
 
 $$
-\Delta\varphi = \frac{2\pi\,d\,\sin\theta}{\lambda}
-\quad\Longrightarrow\quad z = z_{\text{sonar}} + R\tan\theta
+P(\theta) = \frac{\mathbf{a}^H(\theta)\,\mathbf{R}\,\mathbf{a}(\theta)}{M^2},\qquad
+a_m(\theta) = e^{\,j\,2\pi\, m\, d\,\sin\theta/\lambda},\qquad
+\mathbf{R} = \mathbb{E}\left[\mathbf{x}\,\mathbf{x}^H\right]
 $$
 
-Écho rebondi sur le fond : profondeur apparente sous le fond, on corrige par $z = 2\,z_{\text{fond}} - z_{\text{app}}$ ;
-rebondi en surface : $z = -z_{\text{app}}$.
+$$
+z = z_{\text{sonar}} + R\tan\theta
+$$
+
+Un pic par trajet : direct (dans l'eau), reflet en surface (au-dessus), reflet sur le fond (en dessous).
+On garde le pic le plus fort situé dans l'eau. Résolution en site ≈ λ / hauteur de l'antenne.
 """,
     "ia": r"""
 **Chaîne IA** · ① CFAR sur l'écran : seuil pour Pfa = 10⁻⁵ par case

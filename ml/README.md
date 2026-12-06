@@ -148,11 +148,13 @@ est **en pleine eau**. La v3 donne au réseau trois sources :
 |---|---|---|
 | `ppi` | vignette PPI 32 × 64 (1° × 4 m) | forme en distance |
 | `sas` | vignette SAS 64 × 64 (2 m), recentrée sur l'écho le plus fort du faisceau | forme en distance **et** en travers |
-| `depth` | profondeur estimée (interférométrie, 2 récepteurs à 10 cm), profondeur du fond, hauteur au-dessus du fond | posé sur le fond ou en pleine eau |
+| `depth` | profondeur estimée (antenne verticale de 6 m, formation de voies en site), profondeur du fond, hauteur au-dessus du fond | posé sur le fond ou en pleine eau |
 
 Profondeur des objets à la génération : épave sur le fond, sous-marin entre 15 m et le fond (500 m max),
 banc n'importe où. Fond tiré entre 60 et 3 000 m. Les échos multitrajets arrivent avec l'angle de
-leur « image » (surface ou fond) : leur profondeur apparente est fausse, comme en vrai.
+leur « image » (surface ou fond) : leur profondeur apparente est fausse, comme en vrai. Le reflet en
+surface arrive en même temps que l'écho direct (miroir de Lloyd) : seule l'antenne verticale, qui voit
+un pic par trajet, permet de garder le bon.
 
 ### Commandes (étude d'ablation : que rapporte chaque source ?)
 

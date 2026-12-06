@@ -20,7 +20,7 @@ place les objets avec les niveaux physiques du ping.)
 Pour chaque vignette, trois entrées (v3) :
   X : vignette PPI (32 faisceaux de 1° × 64 cases de 4 m) ;
   S : vignette SAS (64 × 64 pixels de 2 m), formée autour du candidat ;
-  F : profondeur estimée par interférométrie (deux récepteurs superposés), profondeur du fond
+  F : profondeur estimée par une antenne verticale (formation de voies en site), profondeur du fond
       (bathymétrie) et hauteur au-dessus du fond.
 La profondeur de chaque objet dépend de sa classe : épave posée sur le fond, sous-marin entre 15 m
 et le fond, banc n'importe où dans la colonne d'eau. Fond tiré entre 60 et 3 000 m.
@@ -38,7 +38,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ml.objects import CLASSES, NOISE, SCHOOL, SUB, WRECK, elevation, make, to_absolute  # noqa: E402
+from ml.objects import CLASSES, NOISE, SCHOOL, SUB, WRECK, add_lloyd, elevation, make, to_absolute  # noqa: E402
 from ml.patches import (PB, PR, PULSES, fs_of, half_width, patch_grid, render, to_unit)  # noqa: E402
 from ml.sas import SAS_N, depth_features, sas_fast, sas_to_unit  # noqa: E402
 
@@ -76,18 +76,22 @@ def one_patch(kind, rng):
         rel, info = make(kind, rng)
         snr = rng.uniform(*SNR_RANGE)
         z_obj = object_depth(kind, z_bottom, rng)
+        rel = add_lloyd(rel, z_obj, z_sonar, r0, rng)
         pts += to_absolute(rel, brg0, r0, 10 ** (snr / 10.0), elev=elev_fn(z_obj))
     if rng.random() < 0.25:                               # leurre voisin, en bordure
         k2 = int(rng.choice([WRECK, SCHOOL]))
         rel2, _ = make(k2, rng)
+        z2 = object_depth(k2, z_bottom, rng)
+        rel2 = add_lloyd(rel2, z2, z_sonar, r0, rng)
         side = rng.choice([-1, 1])
         pts += to_absolute(rel2, b_c + side * rng.uniform(6, 14), r_c + rng.uniform(-110, 110),
-                           10 ** (rng.uniform(*SNR_RANGE) / 10.0), elev=elev_fn(object_depth(k2, z_bottom, rng)))
+                           10 ** (rng.uniform(*SNR_RANGE) / 10.0), elev=elev_fn(z2))
     beams, r_edges = patch_grid(b_c, r_c)
     db = render(pts, beams, r_edges, hw, BW_H, fs, rng)
     # SAS interférométrique autour du candidat : image + profondeur estimée
     loc = [(r - r_c, r_c * np.radians(b - b_c), p_, e) for b, r, p_, e in pts]
-    sdb, z_est, _ = sas_fast(loc, r_c, P["f0"], P["pulse"], P["Tp"], P["B"], rng, z_sonar=z_sonar, bw_h_deg=BW_H)
+    sdb, z_est, _ = sas_fast(loc, r_c, P["f0"], P["pulse"], P["Tp"], P["B"], rng, z_sonar=z_sonar, bw_h_deg=BW_H,
+                             z_bottom=z_bottom)
     return (to_unit(db), sas_to_unit(sdb), depth_features(z_est, z_bottom),
             dict(pulse=pt, r=r0, snr=snr, length=info["length"], aspect=info["aspect"], z_obj=z_obj,
                  z_bottom=z_bottom, z_est=z_est, z_sonar=z_sonar))

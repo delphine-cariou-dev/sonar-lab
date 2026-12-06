@@ -87,6 +87,19 @@ def make(kind, rng):
     return with_multipath(pts, rng), info
 
 
+def add_lloyd(points, z_obj, z_sonar, r, rng, p=0.85):
+    """Reflet en surface qui arrive EN MÊME TEMPS que l'écho direct (miroir de Lloyd).
+
+    Le trajet par la surface n'est plus long que de ≈ 2·z_sonar·z_obj / r : à quelques km, moins d'un mètre.
+    L'écho direct et son reflet se superposent donc ; seul leur angle d'arrivée diffère (par en dessous /
+    par au-dessus). Perte à la réflexion : 1 à 10 dB."""
+    if rng.random() > p:
+        return list(points)
+    g = 10 ** (-rng.uniform(1.0, 10.0) / 10.0)
+    dr = z_sonar * z_obj / max(r, 1.0)
+    return list(points) + [(q[0] + dr, q[1], q[2] * g, VIA_SURFACE) for q in points if (len(q) < 4 or q[3] == DIRECT)]
+
+
 def elevation(path, z_obj, z_sonar, z_bottom, r):
     """Angle vertical d'arrivée (rad, positif vers le bas) par la méthode des images, fond plat, sans réfraction.
 

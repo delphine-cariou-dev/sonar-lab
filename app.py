@@ -728,11 +728,14 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                 "est donc étalé en une longue barre dans l'axe de visée. Passez en LFM pour voir sa forme.",
                 className="warn-line")] if sa["sig"]["pulse"] == "CW" else [])
             g = sa["geo"]
-            rows = [html.Tr([html.Th(h) for h in ("#", "niveau", "profondeur apparente", "trajet de retour",
-                                                  "profondeur déduite")])]
+            def where(z):
+                return ("reflet surface" if z < -5 else "reflet fond" if z > g["z_bottom"] + 5 else "dans l'eau")
+            rows = [html.Tr([html.Th(h) for h in ("écho", "niveau", "pics vus par l'antenne verticale",
+                                                  "profondeur estimée")])]
             for k, e in enumerate(g["echoes"], 1):
-                rows.append(html.Tr([html.Td(str(k)), html.Td(f"{e['db']:.0f} dB"), html.Td(f"{e['z_app']:.0f} m"),
-                                     html.Td(e["trajet"]), html.Td(f"{e['z_corr']:.0f} m")]))
+                pk = " · ".join(f"{z:.0f} m ({where(z)})" for _, z, _ in e["peaks"][:3])
+                rows.append(html.Tr([html.Td(str(k)), html.Td(f"{e['db']:.0f} dB"), html.Td(pk),
+                                     html.Td(html.B(f"{e['z_est']:.0f} m") if e["direct"] else "— (aucun pic dans l'eau)")]))
             body = html.Div(children=[*warn_cw,
                 html.Div(className="hint pad", children=[
                     html.B("SAS (sonar à antenne synthétique). "),
@@ -767,14 +770,18 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                                                                    config={"displaylogo": False})]),
                     html.Div(className="side", children=[html.Div(className="hint pad", children=[
                         html.B("③ Profondeur estimée. "),
-                        "Deux récepteurs l'un au-dessus de l'autre, 10 cm d'écart. Un écho qui arrive d'en dessous "
-                        "touche d'abord celui du bas : le déphasage entre les deux images SAS donne l'angle vertical, "
-                        "donc la profondeur, en supposant une trajectoire en ligne droite.",
+                        "Une antenne verticale (hydrophones tous les λ/2 sur 6 m) « regarde » dans toutes les "
+                        "directions en site, du haut vers le bas. Chaque trajet de l'écho arrive avec son propre "
+                        "angle, donc fait son propre pic (courbes).",
                         html.Br(), html.Br(),
-                        "Un écho qui a rebondi sur le fond semble venir de sous le fond (son « image ») ; un écho "
-                        "rebondi en surface semble venir du ciel. On le reconnaît ainsi, et on corrige : "
-                        "z = 2 × fond − z apparente, ou z = − z apparente. Quand plusieurs trajets arrivent au même "
-                        "moment, leurs phases se mélangent et l'estimation devient fausse : c'est une vraie limite.",
+                        "Le trajet direct donne un pic dans l'eau : c'est la vraie profondeur. Le reflet en surface "
+                        "arrive EN MÊME TEMPS (miroir de Lloyd) mais par au-dessus : son pic semble venir d'au-dessus "
+                        "de la surface. Un reflet sur le fond semble venir de sous le fond. On retient donc le pic "
+                        "le plus fort situé entre la surface et le fond.",
+                        html.Br(), html.Br(),
+                        "Limite : si les deux pics sont plus proches que la résolution de l'antenne (≈ λ / 6 m, "
+                        "soit 2° à 7 kHz), ils se confondent. C'est le cas d'un sous-marin très près de la surface "
+                        "ou très loin.",
                         html.Br(), html.Br(),
                         html.B(f"Vérité : sous-marin à {g['z_true']:.0f} m, fond à {g['z_bottom']:.0f} m."),
                     ]), html.Table(className="table", children=rows)]),

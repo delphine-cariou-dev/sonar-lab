@@ -1390,23 +1390,36 @@ def sas_raw_figure(sa, height=620):
     return fig
 
 
-def sas_depth_figure(sa, height=620):
-    """③ Profondeur apparente de chaque pixel (interférométrie), là où l'écho dépasse 15 dB."""
+def sas_depth_figure(sa, height=520):
+    """③ Formation de voies en site : niveau reçu selon la profondeur d'où semble venir l'écho.
+
+    Chaque pic = un trajet. Pic dans l'eau = trajet direct (la vraie profondeur) ; pic au-dessus de la surface
+    = reflet en surface ; pic sous le fond = reflet sur le fond."""
     g = sa["geo"]
-    z = np.where(g["db"] >= 15, g["depth"], np.nan)
-    zb = g["z_bottom"]
-    fig = go.Figure(go.Heatmap(x=g["east"], y=g["north"], z=z, colorscale="Turbo", zmin=-100, zmax=2 * zb + 100,
-                               hoverongaps=False,
-                               colorbar=dict(title=dict(text="profondeur apparente (m)", side="right"), thickness=10,
-                                             len=0.7),
-                               hovertemplate="Est %{x:.0f} m · Nord %{y:.0f} m · %{z:.0f} m<extra></extra>"))
+    zb, zt, zs = g["z_bottom"], g["z_true"], g["z_sonar"]
+    r = sa["cands"][0]["r"]
+    fig = go.Figure()
+    zmin, zmax = -max(300.0, 1.5 * zt), min(2 * zb + 200.0, 4000.0)
+    fig.add_vrect(x0=zmin, x1=0, fillcolor="rgba(148,163,184,0.12)", line_width=0, layer="below",
+                  annotation_text="au-dessus de la surface", annotation_position="top left",
+                  annotation_font=dict(size=10, color=C["muted"]))
+    fig.add_vrect(x0=zb, x1=zmax, fillcolor="rgba(120,80,40,0.18)", line_width=0, layer="below",
+                  annotation_text="sous le fond", annotation_position="top right",
+                  annotation_font=dict(size=10, color=C["muted"]))
+    cols = [C["cyan"], C["amber"], C["violet"], "#34d399"]
     for k, e in enumerate(g["echoes"], 1):
-        fig.add_annotation(x=e["east"], y=e["north"], text=f"{k}", showarrow=True, arrowhead=0, ax=18, ay=-18,
-                           font=dict(color="white", size=12), bgcolor="rgba(2,6,23,0.8)", arrowcolor="white")
-    hw = float(g["east"][-1])
-    fig.update_xaxes(range=[-hw, hw], dtick=50, title="Est (m)", constrain="domain")
-    fig.update_yaxes(range=[-hw, hw], dtick=50, title="Nord (m)", scaleanchor="x", scaleratio=1, constrain="domain")
+        th, p = e["scan"]
+        z = zs + r * np.tan(np.radians(th))
+        m = (z > zmin) & (z < zmax)
+        fig.add_trace(go.Scatter(x=z[m], y=p[m], mode="lines", name=f"écho {k}", line=dict(color=cols[(k - 1) % 4],
+                                 width=2 if k == 1 else 1.2), hovertemplate="%{x:.0f} m · %{y:.1f} dB<extra></extra>"))
+    fig.add_vline(x=zt, line=dict(color="white", dash="dot", width=1.5),
+                  annotation_text=f"vrai sous-marin {zt:.0f} m", annotation_position="bottom right",
+                  annotation_font=dict(size=11, color="white"))
+    fig.update_xaxes(range=[zmin, zmax], title="profondeur d'où semble venir l'écho (m)  ·  0 = surface")
+    fig.update_yaxes(range=[-25, 2], title="niveau relatif (dB)")
     _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
-    fig.update_layout(plot_bgcolor="#020617", title=dict(
-        text=f"③ Profondeur apparente (deux récepteurs superposés) · fond à {zb:.0f} m", x=0.01, font=dict(size=13)))
+    fig.update_layout(legend=dict(orientation="h", y=1.02, x=1, xanchor="right"), title=dict(
+        text=f"③ Profondeur : formation de voies en site (antenne verticale) · fond à {zb:.0f} m",
+        x=0.01, font=dict(size=13)))
     return fig

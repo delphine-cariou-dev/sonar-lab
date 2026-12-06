@@ -179,9 +179,9 @@ def stage2(objects, sig, cands, rng):
         c["truth"] = _associate(c, objects)
         # SAS interférométrique autour du candidat (même calcul que pour le jeu d'entraînement)
         loc = [(r - c["r"], c["r"] * np.radians((b - c["brg"] + 180) % 360 - 180), P, e) for b, r, P, e in pts]
-        c["sas_db"], c["z_est"], _ = sas_fast(loc, c["r"], sig["f0"], sig["pulse"], sig["Tp"], sig["B"], rng,
-                                              z_sonar=sig["z_sonar"], bw_h_deg=sig["bw_h"])
         c["z_bottom"] = float(sig["bottom"](c["r"]))
+        c["sas_db"], c["z_est"], _ = sas_fast(loc, c["r"], sig["f0"], sig["pulse"], sig["Tp"], sig["B"], rng,
+                                              z_sonar=sig["z_sonar"], bw_h_deg=sig["bw_h"], z_bottom=c["z_bottom"])
     return cands
 
 
@@ -202,13 +202,8 @@ def add_sas(objects, sig, cands, f0_hz, rng, n_max=3):
                                                if np.isscalar(v)})
 
 
-def interpret_echoes(east, north, db, depth, z_bottom, max_echoes=4):
-    """Repère les échos les plus forts de l'image SAS et lit leur profondeur apparente.
-
-    Profondeur apparente (interférométrie, ligne droite) :
-      * entre la surface et le fond -> trajet direct : c'est la profondeur de l'objet ;
-      * sous le fond -> l'écho a rebondi sur le fond, on voit son « image » : z = 2·fond − z_app ;
-      * au-dessus de la surface -> rebond en surface : z = −z_app."""
+def find_echoes(east, north, db, max_echoes=4):
+    """Les échos les plus forts de l'image SAS (au moins 15 dB, à moins de 20 dB du plus fort)."""
     d = db.copy()
     out = []
     top = d.max()
@@ -216,17 +211,7 @@ def interpret_echoes(east, north, db, depth, z_bottom, max_echoes=4):
         i, j = np.unravel_index(np.argmax(d), d.shape)
         if d[i, j] < max(15.0, top - 20.0):
             break
-        sl = (slice(max(i - 6, 0), i + 7), slice(max(j - 6, 0), j + 7))
-        w = db[sl] >= db[i, j] - 6
-        z_app = float(np.median(depth[sl][w]))
-        if z_app > z_bottom + 15:
-            trajet, z_corr = "via le fond", 2 * z_bottom - z_app
-        elif z_app < -15:
-            trajet, z_corr = "via la surface", -z_app
-        else:
-            trajet, z_corr = "direct", z_app
-        out.append(dict(east=float(east[j]), north=float(north[i]), db=float(db[i, j]), z_app=z_app,
-                        trajet=trajet, z_corr=float(z_corr)))
+        out.append(dict(east=float(east[j]), north=float(north[i]), db=float(db[i, j])))
         d[max(i - 20, 0):i + 21, max(j - 20, 0):j + 21] = -99       # on passe à l'écho suivant
     return out
 
@@ -248,10 +233,9 @@ def sas_for_ping(res, seed=0):
     x0 = float(np.average([q[1] for q in near], weights=[q[2] for q in near])) if near else 0.0
     loc = [(dr, dx - x0, P, e) for dr, dx, P, e in loc]
     e, n, db, info = sas_image(loc, c["r"], res["params"]["f0"], sig["pulse"], sig["Tp"], sig["B"], rng,
-                               bearing_deg=c["brg"], half=SAS_HALF, interfero=True, z_sonar=sig["z_sonar"],
-                               record_raw=True)
+                               bearing_deg=c["brg"], half=SAS_HALF, z_sonar=sig["z_sonar"], record_raw=True)
     info.pop("db_clean")
-    depth = info.pop("depth")
+    info.pop("depth")
     raw = {k: info.pop(k) for k in ("raw_db", "raw_r", "raw_u")}
     # données brutes replacées dans les mêmes axes Est/Nord que l'image traitée : chaque ping est la ligne
     # de distance mesurée depuis sa position sur la route (pas encore d'addition des pings)
@@ -265,12 +249,21 @@ def sas_for_ping(res, seed=0):
                  0, len(raw["raw_r"]) - 1)
     raw_en = raw["raw_db"][ku, kr]
     raw_en[(xt < raw["raw_u"][0]) | (xt > raw["raw_u"][-1])] = np.nan
-    echoes = interpret_echoes(e, n, db, depth, sub["z_bottom"])
-    direct = [x for x in echoes if x["trajet"] == "direct"]
-    best = (direct[0] if direct else echoes[0]) if echoes else None
-    geo = dict(east=e, north=n, db=db, depth=depth, bearing=float(c["brg"]), raw=raw, raw_en=raw_en,
+    # profondeur de chaque écho : antenne verticale (formation de voies en site) autour de l'écho
+    from .sas import array_depth
+    lam = C / res["params"]["f0"]
+    gain = 0.73 * info["n"]
+    echoes = []
+    for ec in find_echoes(e, n, db):
+        rho0 = ec["east"] * np.sin(b) + ec["north"] * np.cos(b)
+        x_0 = ec["east"] * np.cos(b) - ec["north"] * np.sin(b)
+        est = array_depth(loc, rho0, x_0, c["r"], lam, max(info["res_r"], 0.5), info["res_az"], sig["z_sonar"],
+                          sub["z_bottom"], gain, rng)
+        ec.update(z_est=est["z_est"], direct=est["direct"], peaks=est["peaks"], scan=est["scan"])
+        echoes.append(ec)
+    geo = dict(east=e, north=n, db=db, bearing=float(c["brg"]), raw=raw, raw_en=raw_en,
                **{k: float(v) for k, v in info.items()})
-    geo.update(echoes=echoes, z_est=best["z_corr"] if best else np.nan, z_true=sub["z"], z_bottom=sub["z_bottom"])
+    geo.update(echoes=echoes, z_true=sub["z"], z_bottom=sub["z_bottom"], z_sonar=sig["z_sonar"])
     return dict(cands=[c], sig=sig, snr=sub["snr"], capped=sub["capped"], geo=geo)
 
 
