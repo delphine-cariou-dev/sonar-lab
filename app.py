@@ -30,7 +30,7 @@ from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patc
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
-from ml.infer2 import analyse as analyse2
+from ml.infer2 import analyse as analyse2, sas_for_ping
 from ml.objects import CLASSES as IA_CLASSES, SUB as IA_SUB
 from sonar_tp.audio import make_audio
 from sonar_tp.simulation import PingParams, run_ping, sonar_position
@@ -418,6 +418,7 @@ app.layout = html.Div(className="app", children=[
                 dcc.Tabs(id="res-tab", value="signal", className="tabs", children=[
                     dcc.Tab(label="Signal reçu", value="signal", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Écran PPI", value="ppi", className="tab", selected_className="tab--sel"),
+                    dcc.Tab(label="Image SAS", value="sas", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Bilan sonar", value="budget", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Pertes selon la profondeur", value="depth", className="tab",
                             selected_className="tab--sel"),
@@ -574,6 +575,7 @@ def apply_preset(kind):
 
 @app.callback(
     Output("ping", "data"), Output("ping-msg", "children"), Output("ping-audio", "children"),
+    Output("res-tab", "value", allow_duplicate=True),
     Input("ping-btn", "n_clicks"),
     State("f0", "value"), State("sl", "value"), State("pulse", "value"), State("tp", "value"),
     State("bw", "value"), State("tilt", "value"), State("bwv", "value"), State("effects", "value"),
@@ -604,7 +606,7 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
             html.Div(f"{dur:.1f} s · émission à {p.f0 / 1000:g} kHz (après 0,6 s de silence), échos à "
                      + ", ".join(f"{a['t'] + 0.6:.2f} s" for a in sorted(res['arrivals'][:3], key=lambda a: a['t']))
                      if res["arrivals"] else f"{dur:.1f} s · aucun écho", className="hint")])
-    return store_ping(res), "", audio
+    return store_ping(res), "", audio, "sas"          # affiche l'image SAS après chaque ping
 
 
 @app.callback(
@@ -700,6 +702,30 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
             ]),
             ppi_explanation(res, d_raw, d_proc),
         ])
+    elif tab == "sas":
+        if "sas" not in res:
+            res["sas"] = sas_for_ping(res)
+        sa = res["sas"]
+        if sa is None:
+            body = html.Div("Aucun trajet n'atteint le sous-marin pour ce ping : il n'y a rien à imager.",
+                            className="paths hint")
+        else:
+            c = sa["cands"][0]["sas"]
+            body = html.Div(children=[
+                html.Div(className="hint pad", children=[
+                    html.B("Image SAS (sonar à antenne synthétique) de la zone du sous-marin. "),
+                    "Le porteur avance en ligne droite, émet un ping tous les "
+                    f"{c['D'] / 2:.1f} m ({c['n']:.0f} pings sur {c['L_sa']:.0f} m) et additionne les échos en "
+                    "tenant compte de leur phase : tout se passe comme si l'antenne mesurait "
+                    f"{c['L_sa']:.0f} m. Résolution : {c['res_r']:.2g} m en distance × {c['res_az']:.1f} m le "
+                    f"long de la route, contre {c['beam_m']:.0f} m pour un faisceau du PPI à cette distance. "
+                    f"Écho du sous-marin : {sa['snr']:.0f} dB par ping"
+                    + (" (ramené à 55 dB)" if sa["capped"] else "") + ", plus le gain de l'addition des pings. "
+                    + ("Ping sans bruit : bruit ambiant réel ajouté. " if sa["sig"].get("noise_added") else "")
+                    + "Hypothèses : trajectoire parfaite, sous-marin immobile pendant l'acquisition. "
+                    "Le classifieur IA, lui, n'utilise que le PPI."]),
+                dcc.Graph(figure=ia2_sas_figure(sa), config={"displaylogo": False}),
+            ])
     elif tab == "depth":
         ref = PINGS.get(ref_key) if ref_key else None
         fig_d = tl_depth_figure(res, sub, ref, "référence")

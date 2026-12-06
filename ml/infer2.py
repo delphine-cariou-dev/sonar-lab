@@ -172,6 +172,18 @@ def add_sas(objects, sig, cands, f0_hz, rng, n_max=3):
         c["sas"] = dict(x=x, rho=rho, db=db, **{k: float(v) for k, v in info.items()})
 
 
+def sas_for_ping(res, seed=0):
+    """Image SAS centrée sur le sous-marin du ping (sans leurres), avec la vignette PPI au même endroit."""
+    objects, sig, rng = build_scene(res, decoys=False, seed=seed)
+    sub = next((o for o in objects if o["kind"] == SUB), None)
+    if sub is None:
+        return None
+    c = dict(brg=sub["brg"], r=sub["r"], db=sub["snr"], truth=SUB)
+    stage2(objects, sig, [c], rng)
+    add_sas(objects, sig, [c], res["params"]["f0"], rng)
+    return dict(cands=[c], sig=sig, snr=sub["snr"], capped=sub["capped"])
+
+
 def classify(cands, ckpt):
     import torch
     from .patches import to_unit
