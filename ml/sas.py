@@ -42,7 +42,8 @@ def sas_geometry(f0_hz, r0):
     return lam, D, L_sa, n
 
 
-def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None, half=HALF):
+def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None, half=HALF, noise=True):
+    # info["db_clean"] : la même image sans bruit (signal seul), calculée dans la même boucle
     """points_local : liste (dr, dx, P) autour du centre (dr le long de la visée, dx en travers, vers la droite
     vu du sonar ; P puissance par ping en unités de bruit). Renvoie (x, y, dB, info).
 
@@ -63,20 +64,28 @@ def sas_image(points_local, r0, f0_hz, pulse, Tp, B, rng, bearing_deg=None, half
     reach = half * 1.42 + 40                          # coins de l'image (grille tournée en Est/Nord)
     rb = np.arange(-reach, reach, min(0.25, dres / 3))
     pts = np.asarray([p for p in points_local if abs(p[0]) < reach and abs(p[1]) < reach], dtype=float)
-    acc = np.zeros(X.shape, dtype=complex)
+    X, RHO = X.astype(np.float32), RHO.astype(np.float32)        # simple précision : 2× plus rapide
+    acc_s = np.zeros(X.shape, dtype=np.complex64)    # signal seul
+    acc_n = np.zeros(X.shape, dtype=np.complex64)    # bruit seul (les deux s'additionnent : traitement linéaire)
     win = np.hamming(n)                                          # pondération : lobes secondaires plus bas
     for uk, wk in zip(u, win):
-        d = (rng.standard_normal(rb.size) + 1j * rng.standard_normal(rb.size)) / np.sqrt(2)
+        Rp = np.hypot(np.float32(r0) + RHO, X - np.float32(uk))
+        # phase calculée sur l'écart à r0 (petit nombre) : la simple précision reste exacte
+        ph = (wk * np.exp(1j * (4 * np.pi * r0 / lam % (2 * np.pi)))) * np.exp(
+            np.complex64(4j * np.pi / lam) * (Rp - np.float32(r0)))
+        if noise:
+            dn = (rng.standard_normal(rb.size) + 1j * rng.standard_normal(rb.size)) / np.sqrt(2)
+            acc_n += ph * (np.interp(Rp - r0, rb, dn.real) + 1j * np.interp(Rp - r0, rb, dn.imag))
         if len(pts):
             Rs = np.hypot(r0 + pts[:, 0], pts[:, 1] - uk)
             theta = (pts[:, 1] - uk) / Rs
             amp = np.sqrt(pts[:, 2]) * np.sinc(D * theta / lam)    # diagramme de l'antenne physique
             env = np.sinc((rb[:, None] - (Rs - r0)[None, :]) / dres) ** 2   # compression pondérée (lobes -26 dB)
-            d = d + env @ (amp * np.exp(-4j * np.pi * Rs / lam))
-        Rp = np.hypot(r0 + RHO, X - uk)
-        v = np.interp(Rp - r0, rb, d.real) + 1j * np.interp(Rp - r0, rb, d.imag)
-        acc += wk * v * np.exp(4j * np.pi * Rp / lam)
-    img = np.abs(acc) ** 2 / np.sum(win ** 2)                   # bruit seul : niveau moyen 1 (0 dB)
+            ds = env @ (amp * np.exp(-4j * np.pi * (Rs - r0) / lam) * np.exp(-1j * (4 * np.pi * r0 / lam % (2 * np.pi))))
+            acc_s += ph * (np.interp(Rp - r0, rb, ds.real) + 1j * np.interp(Rp - r0, rb, ds.imag))
+    norm = np.sum(win ** 2)                                      # bruit seul : niveau moyen 1 (0 dB)
+    img = np.abs(acc_s + acc_n) ** 2 / norm
+    img_clean = np.abs(acc_s) ** 2 / norm
     info = dict(D=D, L_sa=L_sa, n=n, res_az=D / 2, res_r=dres, lam=lam,
-                res_az_real=r0 * lam / D)
+                res_az_real=r0 * lam / D, db_clean=10 * np.log10(np.maximum(img_clean, 1e-6)))
     return x, rho, 10 * np.log10(np.maximum(img, 1e-6)), info

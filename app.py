@@ -729,7 +729,21 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                     + ("Ping sans bruit : bruit ambiant réel ajouté. " if sa["sig"].get("noise_added") else "")
                     + "Hypothèses : trajectoire parfaite, sous-marin immobile pendant l'acquisition. "
                     "Le classifieur IA, lui, n'utilise que le PPI."]),
-                dcc.Graph(figure=sas_map_figure(sa, sub["heading"]), config={"displaylogo": False}),
+                html.Div(className="ppi-pair", children=[
+                    dcc.Graph(figure=sas_map_figure(sa, sub["heading"], clean=True,
+                                                    title="① Sans bruit : signal seul, après traitement"),
+                              config={"displaylogo": False}),
+                    dcc.Graph(figure=sas_map_figure(sa, sub["heading"],
+                                                    title="② Avec bruit ambiant, après traitement"),
+                              config={"displaylogo": False}),
+                ]),
+                html.Div(className="hint pad", children=[
+                    html.B("Même échelle de couleur pour les deux : "),
+                    "0 dB = niveau moyen du bruit après traitement, blanc = 30 dB au-dessus. Les échos plus forts que "
+                    "30 dB sont saturés (blancs) : c'est voulu, pour que le bruit reste visible. "
+                    f"Ici l'écho du sous-marin est à {sa['snr']:.0f} dB par ping ; l'addition cohérente des "
+                    f"{c['n']:.0f} pings ajoute environ {10 * np.log10(c['n']):.0f} dB à l'écho, alors que le bruit, "
+                    "qui ne s'additionne pas en phase, reste au même niveau. C'est le gain du SAS."]),
                 html.Div(className="hint pad", children=[
                     html.B("Vue de dessus (Est / Nord). "),
                     "Chaque pixel fait 1 m. Le contour en pointillés est la vraie forme du sous-marin (100 m × 9 m), "

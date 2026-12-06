@@ -1334,12 +1334,16 @@ def ia2_sas_figure(a):
     return fig
 
 
-def sas_map_figure(sa, sub_heading):
-    """Image SAS en vue de dessus (Est/Nord), avec le contour réel du sous-marin et la direction du sonar."""
+def sas_map_figure(sa, sub_heading, clean=False, zmax=30.0, title=None, height=620):
+    """Image SAS en vue de dessus (Est/Nord), avec le contour réel du sous-marin et la direction du sonar.
+
+    Échelle de couleur fixe, en dB au-dessus du niveau moyen du bruit : 0 dB = bruit, zmax = blanc.
+    clean=True : même calcul sans bruit (signal seul), sur la même échelle."""
     g = sa["geo"]
-    top = max(30.0, float(np.max(g["db"])) - 3)
-    fig = go.Figure(go.Heatmap(x=g["east"], y=g["north"], z=np.clip(g["db"], -5, 90), colorscale=SONAR_GREEN,
-                               zmin=max(-3.0, top - 40), zmax=top, showscale=False,
+    z = g["db_clean"] if clean else g["db"]
+    fig = go.Figure(go.Heatmap(x=g["east"], y=g["north"], z=np.clip(z, -10, 90), colorscale=SONAR_GREEN,
+                               zmin=-5, zmax=zmax, showscale=True,
+                               colorbar=dict(title=dict(text="dB / bruit", side="right"), thickness=10, len=0.6),
                                hovertemplate="Est %{x:.0f} m · Nord %{y:.0f} m · %{z:.0f} dB<extra></extra>"))
     px, py = _sub_plan(SUB.longueur)
     px = px * (SUB.diametre / 2) / (0.085 * SUB.longueur)        # proportions réelles (symbole de carte : grossi)
@@ -1357,13 +1361,13 @@ def sas_map_figure(sa, sub_heading):
     to_sonar = (g["bearing"] + 180) % 360
     fig.add_annotation(x=0.01, y=0.99, xref="paper", yref="paper", xanchor="left", yanchor="top", showarrow=False,
                        align="left", font=dict(size=12, color="#e2e8f0"), bgcolor="rgba(2,6,23,0.75)", borderpad=4,
-                       text=f"↑ Nord · flèche orange : direction du sonar ({to_sonar:.0f}°)<br>"
-                            f"pointillés : contour réel du sous-marin (100 m × 9 m, cap {sub_heading:.0f}°)")
+                       text=f"↑ Nord · flèche : sonar ({to_sonar:.0f}°)<br>"
+                            f"pointillés : sous-marin réel (cap {sub_heading:.0f}°)")
     fig.update_xaxes(range=[-hw, hw], dtick=20, title="Est (m), centré sur le sous-marin", zeroline=False,
                      showgrid=True, gridcolor="rgba(148,163,184,0.15)", constrain="domain")
     fig.update_yaxes(range=[-hw, hw], dtick=20, constrain="domain", title="Nord (m)", zeroline=False, scaleanchor="x", scaleratio=1,
                      showgrid=True, gridcolor="rgba(148,163,184,0.15)")
-    _style(fig, height=760, margin=dict(l=60, r=10, t=36, b=50))
-    fig.update_layout(showlegend=False, title=dict(text="Image SAS, vue de dessus (Est / Nord)", x=0.01,
+    _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
+    fig.update_layout(showlegend=False, title=dict(text=title or "Image SAS, vue de dessus (Est / Nord)", x=0.01,
                                                    font=dict(size=13)))
     return fig

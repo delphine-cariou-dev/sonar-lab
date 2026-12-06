@@ -35,7 +35,7 @@ PFA_CELL = 1e-5            # Pfa par case de l'écran grossier (16 384 cases -> 
 MAX_CAND = 6
 SNR_CAP = 55.0              # haut de la plage d'entraînement
 ASSOC_M, ASSOC_DEG = 200.0, 6.0
-SAS_HALF = 100.0           # demi-largeur de la vue SAS de dessus (m) : 200 m × 200 m
+SAS_HALF = 150.0           # demi-largeur de la vue SAS de dessus (m) : 300 m × 300 m
 
 
 def find_checkpoint():
@@ -170,6 +170,7 @@ def add_sas(objects, sig, cands, f0_hz, rng, n_max=3):
         loc = [(dr, dx - x0, P) for dr, dx, P in loc]
         x, rho, db, info = sas_image(loc, c["r"], f0_hz, sig["pulse"], sig["Tp"], sig["B"], rng)
         info["beam_m"] = c["r"] * np.radians(sig["bw_h"])           # largeur d'un faisceau PPI à cette distance
+        info.pop("db_clean")
         c["sas"] = dict(x=x, rho=rho, db=db, **{k: float(v) for k, v in info.items()})
 
 
@@ -191,7 +192,9 @@ def sas_for_ping(res, seed=0):
     loc = [(dr, dx - x0, P) for dr, dx, P in loc]
     e, n, db, info = sas_image(loc, c["r"], res["params"]["f0"], sig["pulse"], sig["Tp"], sig["B"], rng,
                                bearing_deg=c["brg"], half=SAS_HALF)
-    geo = dict(east=e, north=n, db=db, bearing=float(c["brg"]), **{k: float(v) for k, v in info.items()})
+    db0 = info.pop("db_clean")
+    geo = dict(east=e, north=n, db=db, db_clean=db0, bearing=float(c["brg"]),
+               **{k: float(v) for k, v in info.items()})
     return dict(cands=[c], sig=sig, snr=sub["snr"], capped=sub["capped"], geo=geo)
 
 
