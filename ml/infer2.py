@@ -253,10 +253,22 @@ def sas_for_ping(res, seed=0):
     info.pop("db_clean")
     depth = info.pop("depth")
     raw = {k: info.pop(k) for k in ("raw_db", "raw_r", "raw_u")}
+    # données brutes replacées dans les mêmes axes Est/Nord que l'image traitée : chaque ping est la ligne
+    # de distance mesurée depuis sa position sur la route (pas encore d'addition des pings)
+    b = np.radians(c["brg"])
+    E, N = np.meshgrid(e, n)
+    rho = E * np.sin(b) + N * np.cos(b)
+    xt = E * np.cos(b) - N * np.sin(b)
+    ku = np.clip(np.round((xt - raw["raw_u"][0]) / (raw["raw_u"][1] - raw["raw_u"][0])).astype(int),
+                 0, len(raw["raw_u"]) - 1)
+    kr = np.clip(np.round((rho - raw["raw_r"][0]) / (raw["raw_r"][1] - raw["raw_r"][0])).astype(int),
+                 0, len(raw["raw_r"]) - 1)
+    raw_en = raw["raw_db"][ku, kr]
+    raw_en[(xt < raw["raw_u"][0]) | (xt > raw["raw_u"][-1])] = np.nan
     echoes = interpret_echoes(e, n, db, depth, sub["z_bottom"])
     direct = [x for x in echoes if x["trajet"] == "direct"]
     best = (direct[0] if direct else echoes[0]) if echoes else None
-    geo = dict(east=e, north=n, db=db, depth=depth, bearing=float(c["brg"]), raw=raw,
+    geo = dict(east=e, north=n, db=db, depth=depth, bearing=float(c["brg"]), raw=raw, raw_en=raw_en,
                **{k: float(v) for k, v in info.items()})
     geo.update(echoes=echoes, z_est=best["z_corr"] if best else np.nan, z_true=sub["z"], z_bottom=sub["z_bottom"])
     return dict(cands=[c], sig=sig, snr=sub["snr"], capped=sub["capped"], geo=geo)

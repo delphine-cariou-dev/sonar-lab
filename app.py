@@ -741,16 +741,20 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                     "pings en tenant compte de leur phase, comme si l'antenne mesurait "
                     f"{c['L_sa']:.0f} m. Hypothèses : trajectoire parfaite, sous-marin immobile."]),
                 html.Div(className="ppi-pair", children=[
-                    dcc.Graph(figure=sas_raw_figure(sa), config={"displaylogo": False}),
+                    dcc.Graph(figure=sas_map_figure(sa, sub["heading"], raw=True,
+                                                    title="① Brut : pings avec bruit, avant traitement SAS"),
+                              config={"displaylogo": False}),
                     dcc.Graph(figure=sas_map_figure(sa, sub["heading"],
                                                     title="② Traité : image SAS avec bruit (vue de dessus)"),
                               config={"displaylogo": False}),
                 ]),
                 html.Div(className="hint pad", children=[
+                    html.B("Les deux images ont les mêmes axes (Est / Nord, centrés sur le sous-marin), la même "
+                           "échelle de couleur et le même contour en pointillés. "),
                     html.B("① Brut. "),
-                    "Chaque ligne horizontale est un ping, avec le bruit. Le sous-marin y apparaît sur presque "
-                    "toutes les lignes : un ping seul sait à quelle distance il est, mais pas où il est le long de "
-                    "la route, car le faisceau fait " + f"{c['beam_m']:.0f} m de large à cette distance. ",
+                    "Ce que mesure chaque ping seul, avec le bruit : la distance des échos, mais pas leur position "
+                    "le long de la route, car le faisceau fait " + f"{c['beam_m']:.0f} m de large à cette distance. "
+                    "L'écho du sous-marin est donc étalé en longues bandes perpendiculaires à la visée. ",
                     html.B("② Traité. "),
                     "L'addition des pings en phase concentre l'énergie : précision de "
                     f"{c['res_r']:.2g} m en distance × {c['res_az']:.1f} m le long de la route. L'écho gagne environ "

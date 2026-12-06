@@ -1334,13 +1334,13 @@ def ia2_sas_figure(a):
     return fig
 
 
-def sas_map_figure(sa, sub_heading, clean=False, zmax=30.0, title=None, height=620):
+def sas_map_figure(sa, sub_heading, clean=False, zmax=30.0, title=None, height=620, raw=False):
     """Image SAS en vue de dessus (Est/Nord), avec le contour réel du sous-marin et la direction du sonar.
 
     Échelle de couleur fixe, en dB au-dessus du niveau moyen du bruit : 0 dB = bruit, zmax = blanc.
     clean=True : même calcul sans bruit (signal seul), sur la même échelle."""
     g = sa["geo"]
-    z = g["db_clean"] if clean else g["db"]
+    z = g["raw_en"] if raw else (g["db_clean"] if clean else g["db"])
     fig = go.Figure(go.Heatmap(x=g["east"], y=g["north"], z=np.clip(z, -10, 90), colorscale=SONAR_GREEN,
                                zmin=-5, zmax=zmax, showscale=True,
                                colorbar=dict(title=dict(text="dB / bruit", side="right"), thickness=10, len=0.6),
