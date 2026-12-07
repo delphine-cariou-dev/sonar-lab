@@ -276,7 +276,11 @@ moyenne p sur les passes. p ≥ 0,5 : type mine ; 0,25 à 0,5 : à vérifier.
 **Son d'un ping** · le fond à la distance oblique r répond à l'instant
 
 $$
-t = \frac{2r}{c},\qquad r = \sqrt{y^2 + H^2},\qquad \text{PRI} = \frac{2\,r_{\max}}{c}
+t = \frac{2r}{c},\qquad r = \sqrt{y^2 + H^2}
+$$
+
+$$
+\text{PRI} = \frac{2\,r_{\max}}{c}
 $$
 
 PRI : période de répétition (*pulse repetition interval*) ; un ping ne peut partir qu'après le retour du

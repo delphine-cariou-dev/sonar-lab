@@ -332,3 +332,11 @@ input[type="radio"] { accent-color: var(--cyan); }
   font-weight: 700; font-size: 15px; }
 .mcm-step-title { font-weight: 600; font-size: 15px; color: #e2e8f0; margin-bottom: 3px; }
 .mcm-step .hint { line-height: 1.5; }
+
+/* Encadrés d'équations : jamais plus larges que leur colonne (colonne de gauche étroite) */
+.eq-box { min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; }
+.eq-item { min-width: 0; overflow-wrap: anywhere; }
+.eq-item mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.sidebar .eq-box { margin: 8px 0; padding: 8px 10px; grid-template-columns: 1fr !important; }
+.sidebar .eq-item mjx-container { font-size: 95% !important; }
+.eq-box { grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); }
