@@ -24,7 +24,7 @@ from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.equations import LAYER_EQ, TAB_EQ, eq_box
-from sonar_tp.mines import SEABEDS, litto3d_files, survey as mines_survey
+from sonar_tp.mines import SEABEDS, litto3d_files, survey as mines_survey, apply_classifier as mines_apply_ia
 from sonar_tp.figures import mines_scene_figure, mines_snippets_figure, mines_view_figure
 from sonar_tp.figures import MINE_COLORS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
@@ -275,16 +275,16 @@ MCM_LAYOUT = html.Div(id="mcm-layout", className="layout", style={"display": "no
             dcc.RadioItems(id="mcm-sas", value="sas", className="radio-seg amber-seg", options=[
                 {"label": html.Span(["SAS", tip("mcm_sas")]), "value": "sas"},
                 {"label": html.Span(["Latéral classique", tip("mcm_lat")]), "value": "lat"}]),
-            html.Label("Classification", className="field-label"),
-            dcc.RadioItems(id="mcm-clf", value="rules", className="radio-seg amber-seg", options=[
-                {"label": html.Span(["Règles", tip("mcm_rules")]), "value": "rules"},
-                {"label": html.Span(["CNN", tip("mcm_cnn")]), "value": "cnn"}]),
             dcc.Checklist(id="mcm-truth", value=["on"], className="checks", options=[
                 {"label": html.Span(["Afficher la vérité (croix)", tip("mcm_truth")]), "value": "on"}]),
             dcc.Checklist(id="mcm-sound", value=["on"], className="checks", options=[
                 {"label": html.Span(["🔊 Son du levé (pings de la passe 1)", tip("mcm_sound")]), "value": "on"}]),
             html.Button("▶  LANCER LE LEVÉ", id="mcm-btn", className="ping-btn"),
             html.Div(id="mcm-msg", className="hint"),
+            html.Div(className="hint", style={"marginTop": "10px"}, children=[
+                "Le levé détecte les ombres et les classe par règles ", tip("mcm_rules"),
+                ". Puis l'IA affine la classification ", tip("mcm_cnn"), " :"]),
+            html.Button("🧠  Classification IA", id="mcm-ia-btn", className="ia-btn"),
             html.Div(id="mcm-audio", className="audio"),
             html.Div(id="mcm-audio-status", className="msg"),
         ]),
@@ -1285,22 +1285,28 @@ def mines_classifier():
 @app.callback(
     Output("mcm-body", "children"), Output("mcm-msg", "children"), Output("mcm-btn", "children"),
     Output("mcm-audio", "children"),
-    Input("mcm-btn", "n_clicks"), Input("mcm-truth", "value"),
+    Input("mcm-btn", "n_clicks"), Input("mcm-truth", "value"), Input("mcm-ia-btn", "n_clicks"),
     State("mcm-seabed", "value"), State("mcm-mines", "value"), State("mcm-rocks", "value"),
     State("mcm-alt", "value"), State("mcm-freq", "value"), State("mcm-sas", "value"),
-    State("mcm-looks", "value"), State("mcm-views", "value"), State("mcm-clf", "value"),
+    State("mcm-looks", "value"), State("mcm-views", "value"),
     State("mcm-sound", "value"),
     prevent_initial_call=True,
 )
-def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf_mode="rules", sound=None):
+def do_mcm(n, truth, n_ia, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, sound=None):
     from dash import ctx, no_update
+    if ctx.triggered_id == "mcm-ia-btn" and "sv" not in MCM:
+        return (no_update, "Lancez d'abord un levé.", "▶  LANCER LE LEVÉ", no_update)
     new_survey = ctx.triggered_id == "mcm-btn" or "sv" not in MCM
     if new_survey:
         MCM["sv"] = mines_survey(seabed, int(n_mines or 0), int(n_rocks or 0), float(alt or 15), float(freq or 100),
                                  30.0, sas == "sas", seed=int(n or 0), looks=int(looks or 1),
-                                 n_views=int(views or 1),
-                                 clf=mines_classifier() if clf_mode == "cnn" else None)
-        MCM["cnn_missing"] = clf_mode == "cnn" and mines_classifier() is None
+                                 n_views=int(views or 1))
+        MCM["cnn_missing"] = False
+    if ctx.triggered_id == "mcm-ia-btn" and not MCM["sv"].get("ia"):
+        clf = mines_classifier()
+        MCM["cnn_missing"] = clf is None
+        if clf is not None:
+            mines_apply_ia(MCM["sv"], clf)
     sv = MCM["sv"]
     inf = sv["img"]["info"]
     found = sum(o.get("found", False) for o in sv["objs"] if o["kind"] != "rock")
@@ -1339,7 +1345,7 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
     body = html.Div(children=[
         html.Div(className="mcm-flow", children=[
             html.Span("① Le décor"), html.Span("→"), html.Span(f"② {nv} passe(s) de pings"), html.Span("→"),
-            html.Span("③a Détecter les ombres"), html.Span("→"), html.Span(f"③b Classer ({'IA' if cnn else 'règles'})")]),
+            html.Span("③a Détecter les ombres"), html.Span("→"), html.Span(f"③b Classer (règles{' + IA' if cnn else ''})")]),
         *[html.Div(w, className="hint pad", style={"color": "#fbbf24"}) for w in warn],
 
         step("①", "Le décor : je pose les objets sur le fond",
@@ -1382,8 +1388,8 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
              "Les règles d'expert regardent 4 mesures (hauteur, étendue, régularité de l'ombre, reflet). "
              + ("L'IA (CNN) regarde directement la vignette et donne une probabilité p(mine) ; avec plusieurs "
                 "passes, on moyenne p. " if cnn else
-                "Pour affiner, choisir « CNN » à gauche : un réseau entraîné sur des milliers de vignettes "
-                "simulées regarde la forme du reflet et de l'ombre. ")
+                "Pour affiner, cliquer sur « 🧠 Classification IA » à gauche : un réseau entraîné sur des "
+                "milliers de vignettes simulées regarde la forme du reflet et de l'ombre. ")
              + f"Résultat : {n_decl} objet(s) déclaré(s) mine par {who}"
              + (f", dont {n_ok} vraie(s) mine(s) ; {found}/{n_m} mines vues par la détection." if truth else ".")),
         g(mines_snippets_figure(sv["cands"])),
@@ -1408,7 +1414,8 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
                                                   ", ".join(f"{t:g}" for t in ts) + " s." if ts else ""),
                          className="hint"),
                 eq_box("mines_audio")])
-    return body, (f"{len(sv['cands'])} objet(s) détecté(s) · {found}/{n_m} mines trouvées · {nv} passe(s), "
+    return body, ((f"🧠 IA appliquée : {n_decl} objet(s) déclaré(s) mine. " if cnn else "")
+                  + f"{len(sv['cands'])} objet(s) détecté(s) · {found}/{n_m} mines trouvées · {nv} passe(s), "
                   f"{sv['looks']} ping(s). Après un changement de réglage, relancez le levé."), "▶  LANCER LE LEVÉ", audio
 
 

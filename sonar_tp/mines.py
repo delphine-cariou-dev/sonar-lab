@@ -321,7 +321,7 @@ def _fuse(per_view, objs, tol=1.5):
     fused = []
     for g in groups:
         ms = g["members"]
-        f = dict(x=g["x"], y=g["y"], views=sorted(g["views"]), n_views=len(ms),
+        f = dict(x=g["x"], y=g["y"], views=sorted(g["views"]), n_views=len(ms), members=ms,
                  height=float(np.median([m["height"] for m in ms])), length=float(min(m["length"] for m in ms)),
                  irregularity=float(np.median([m["irregularity"] for m in ms])), peak=float(max(m["peak"] for m in ms)),
                  area=float(max(m["area"] for m in ms)))
@@ -339,6 +339,23 @@ def _fuse(per_view, objs, tol=1.5):
         fused.append(f)
     fused.sort(key=lambda c: (c["x"], c["y"]))
     return fused
+
+
+def apply_classifier(sv, clf):
+    """Deuxième étage, après la détection et les règles : le CNN donne p(mine) pour chaque détection de
+    chaque passe (vignette + mesures), on moyenne sur les passes et on remplace la décision des règles."""
+    for v in sv["views"]:
+        cs = v["cands"]
+        if cs:
+            p = clf(np.stack([c["snip"] for c in cs]), np.stack([features(c, sv["altitude"]) for c in cs]))
+            for c, pk in zip(cs, p):
+                c["p"] = float(pk)
+    for f in sv["cands"]:
+        f["p"] = float(np.mean([m["p"] for m in f["members"]]))
+        f["label_rules"] = f.get("label_rules", f["label"])
+        f["label"] = cnn_label(f["p"])
+    sv["ia"] = True
+    return sv
 
 
 def survey(seabed="rides", n_mines=3, n_rocks=4, altitude=15.0, f_khz=100.0, bandwidth_khz=30.0, sas=True,
