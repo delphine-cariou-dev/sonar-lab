@@ -25,7 +25,7 @@ from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.equations import LAYER_EQ, TAB_EQ, eq_box
 from sonar_tp.mines import SEABEDS, litto3d_files, survey as mines_survey
-from sonar_tp.figures import mines_view_figure
+from sonar_tp.figures import mines_scene_figure, mines_snippets_figure, mines_view_figure
 from sonar_tp.figures import MINE_COLORS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
                               ia2_screen_figure, mines_geometry_figure, mines_image_figure, sas_depth_figure,
@@ -1308,19 +1308,19 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
     nv = sv["n_views"]
     cnn = any("p" in c for c in sv["cands"])
     rows = [html.Tr([html.Th(h) for h in ("#", "distance", "vues", "hauteur (ombre)", "étendue", "reflet",
-                                          *(("p(mine) CNN", "règles") if cnn else ()),
-                                          "décision", "critères", "vérité")])]
+                                          "règles", *(("p(mine) IA",) if cnn else ()), "décision", "vérité")])]
     for k, c in enumerate(sv["cands"], 1):
         rows.append(html.Tr([html.Td(str(k)), html.Td(f"{c['y']:.0f} m"), html.Td(f"{c.get('n_views', 1)}/{nv}"),
-                             html.Td(f"{c['height']:.2f} m"),
-                             *((html.Td(f"{c['p']:.2f}"), html.Td(c["label_rules"])) if cnn else ()),
-                             html.Td(f"{c['length']:.1f} m"), html.Td(f"{c['peak']:+.0f} dB"),
+                             html.Td(f"{c['height']:.2f} m"), html.Td(f"{c['length']:.1f} m"),
+                             html.Td(f"{c['peak']:+.0f} dB"),
+                             html.Td(c.get("label_rules", c["label"]), title=" · ".join(c["reasons"])),
+                             *((html.Td(f"{c['p']:.2f}"),) if cnn else ()),
                              html.Td(html.B(c["label"]), style={"color": MINE_COLORS[c["label"]]}),
-                             html.Td(" · ".join(c["reasons"])), html.Td(c["truth"])]))
+                             html.Td(c["truth"] if truth else "—")]))
     lat = "SAS" if sv["sas"] else "sonar latéral classique"
     warn = []
     if MCM.get("cnn_missing"):
-        warn.append("⚠ CNN pas encore entraîné (data/mines/runs/cnn/best.pth absent) : classification par règles. "
+        warn.append("⚠ IA pas encore entraînée (data/mines/runs/cnn/best.pth absent) : classification par règles. "
                     "Lancer ml/mines_generate.py puis ml/mines_cnn.py.")
     if sv["altitude"] > 0.15 * sv["y"][-1]:
         warn.append(f"⚠ Drone haut ({sv['altitude']:.0f} m pour {sv['y'][-1]:.0f} m de portée) : les ombres sont "
@@ -1329,57 +1329,66 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
     if inf["snr_far"] < 6:
         warn.append(f"⚠ Bout de fauchée dans le bruit (RSB ≈ {inf['snr_far']:.0f} dB à {sv['y'][-1]:.0f} m) : "
                     f"absorption {inf['alpha']:.0f} dB/km à {sv['f_khz']:.0f} kHz. Baisser la fréquence ou la portée.")
+    g = lambda fig: dcc.Graph(figure=fig, config={"displaylogo": False})
+    step = lambda num, title, text: html.Div(className="mcm-step", children=[
+        html.Div(num, className="mcm-num"), html.Div([html.Div(title, className="mcm-step-title"),
+                                                     html.Div(text, className="hint")])])
+    n_decl = sum(c["label"] == "objet type mine" for c in sv["cands"])
+    n_ok = sum(c["label"] == "objet type mine" and c["truth"].startswith("mine") for c in sv["cands"])
+    who = "l'IA (CNN)" if cnn else "les règles"
     body = html.Div(children=[
-        html.Div(className="hint pad", children=[
-            html.B(f"Levé : {SEABEDS[seabed]}" + (f" ({sv['note']})" if sv["note"] else "") + f" · {lat} · "
-                   f"{sv['f_khz']:.0f} kHz · drone à {sv['altitude']:.0f} m du fond · {sv['looks']} ping(s) "
-                   f"moyenné(s) · {nv} passe(s). "),
-            f"Absorption {inf['alpha']:.0f} dB/km. Résolution : {inf['res_r'] * 100:.1f} cm en distance ; "
-            + (f"{inf['res_x_near'] * 100:.0f} cm le long de la route partout (SAS)." if sv["sas"] else
-               f"le long de la route, {inf['res_x_near'] * 100:.0f} cm à {sv['y'][0]:.0f} m mais "
-               f"{inf['res_x_far']:.1f} m à {sv['y'][-1]:.0f} m (sonar latéral : r·λ/D)."),
-        ]),
+        html.Div(className="mcm-flow", children=[
+            html.Span("① Le décor"), html.Span("→"), html.Span(f"② {nv} passe(s) de pings"), html.Span("→"),
+            html.Span("③a Détecter les ombres"), html.Span("→"), html.Span(f"③b Classer ({'IA' if cnn else 'règles'})")]),
         *[html.Div(w, className="hint pad", style={"color": "#fbbf24"}) for w in warn],
-        dcc.Graph(figure=mines_image_figure(sv, processed=False), config={"displaylogo": False}),
+
+        step("①", "Le décor : je pose les objets sur le fond",
+             f"{SEABEDS[seabed]}" + (f" ({sv['note']})" if sv["note"] else "") + f", {n_m} mine(s) (losanges cyan) "
+             f"et {len(sv['objs']) - n_m} rocher(s) (ronds blancs). Le drone vole à {sv['altitude']:.0f} m du fond "
+             f"le long de {nv} route(s) (flèches) et image le côté droit de sa route."),
+        g(mines_scene_figure(sv)),
+
+        step("②", "Les pings : le drone image le fond",
+             f"{lat}, {sv['f_khz']:.0f} kHz. Chaque ping donne une ligne de l'image ; ligne après ligne, le drone "
+             f"construit une bande de 100 m. Un objet renvoie un reflet clair sur sa face tournée vers le drone, "
+             f"puis laisse une OMBRE noire derrière lui. Le niveau chute avec la distance (propagation). "
+             f"Résolution : {inf['res_r'] * 100:.1f} cm en distance, "
+             + (f"{inf['res_x_near'] * 100:.0f} cm le long de la route partout (SAS)." if sv["sas"] else
+                f"{inf['res_x_near'] * 100:.0f} cm à {sv['y'][0]:.0f} m mais {inf['res_x_far']:.1f} m à "
+                f"{sv['y'][-1]:.0f} m le long de la route (le faisceau s'élargit).")),
+        g(mines_image_figure(sv, processed=False, title="Passe 1 : image brute (drone à gauche, hors image)")),
+        *([html.Div("Les autres passes voient le même fond depuis un autre côté (chaque image dans le repère de sa "
+                    "passe, drone à gauche) : les ombres partent dans une autre direction.", className="hint pad"),
+           html.Div(className="row", children=[html.Div(className="grow", children=g(mines_view_figure(v, raw=True)))
+                                               for v in sv["views"][1:]])] if nv > 1 else []),
         eq_box("mines_echo", "absorption", "mines_res"),
-        dcc.Graph(figure=mines_image_figure(sv, processed=True, show_truth=bool(truth)),
-                  config={"displaylogo": False}),
-        eq_box("mines_tvg"),
-        *([html.Div(className="hint pad", children=[
-            html.B(f"Passes supplémentaires ({nv - 1}). "),
-            "Même carré de fond, imagé depuis un autre côté : chaque image est dans le repère de sa passe (drone "
-            "à gauche). Les ombres changent de direction et de longueur avec l'angle de vue. Les détections des "
-            "différentes passes sont ensuite regroupées par position sur le fond (carrés de l'image ②) : hauteur "
-            "médiane, étendue minimale, reflet maximal, puis les mêmes règles."]),
-           html.Div(className="row", children=[
-               html.Div(className="grow", children=dcc.Graph(figure=mines_view_figure(v),
-                                                             config={"displaylogo": False}))
-               for v in sv["views"][1:]])] if nv > 1 else []),
-        html.Div(className="hint pad", children=[
-            html.B("Comment lire l'image. "),
-            "Le drone est à gauche, hors image ; le son part vers la droite. Un objet posé renvoie un reflet clair "
-            "sur sa face tournée vers le drone, puis laisse une OMBRE noire derrière lui : aucun son n'y arrive. "
-            "Plus l'objet est haut et loin, plus l'ombre est longue. Les rides de sable font des stries, les "
-            "roches des ombres irrégulières. Carrés : objets détectés (rouge = type mine, orange = à vérifier, "
-            "gris = fond ou rocher) ; croix : vérité (cyan = mine, blanc = rocher)."]),
+
+        step("③a", "Analyse de l'image : où sont les ombres ?",
+             "On rend le gain perdu en propagation (TVG) et on divise par le niveau moyen du fond : 0 dB = fond, "
+             "reflet > 0, ombre ≪ 0. Toute zone nettement sous le fond (< −8 dB) et assez grande devient une "
+             f"détection (carré blanc numéroté). La longueur de l'ombre donne la hauteur de l'objet. "
+             f"{len(sv['cands'])} détection(s)" + (f", regroupées entre les {nv} passes." if nv > 1 else ".")),
         html.Div(className="row", children=[
-            html.Div(className="grow", children=[html.Div(className="pad", children=[
-                html.B(f"③ Détection par l'ombre puis classification {'par CNN (moyenne des passes)' if cnn else 'par règles'}"
-                       f" · {found}/{n_m} mines détectées"),
-                html.Table(className="table", children=rows) if sv["cands"] else
-                html.Div("Aucune ombre d'objet détectée.", className="hint"),
-                eq_box("mines_rules", *(("mines_cnn",) if cnn else ()))])]),
-            html.Div(className="side", children=[dcc.Graph(figure=mines_geometry_figure(sv["altitude"]),
-                                                           config={"displaylogo": False}),
-                                                 eq_box("mines_shadow"),
-                                                 html.Div(className="hint pad", children=[
-                "Les règles (hauteur 0,35-0,65 m, étendue ≤ 2,6 m, ombre régulière, reflet net) servent de "
-                "référence. Mines détectées sur 10 levés (30 mines), 1 → 4 passes : sable SAS 30 → 30, latéral "
-                "11 → 30 ; rides SAS 28 → 30, latéral 12 → 29 ; roches SAS 9 → 22. Moyenner les pings ne change "
-                "presque rien : le chatoiement est déjà lissé par la largeur du faisceau. Sur fond rocheux, les "
-                "fausses « type mine » explosent avec 4 passes (le fond a des centaines de blocs) : les règles "
-                "ne suffisent plus, il faut un classifieur appris ou la détection de changement."])]),
+            html.Div(className="grow", children=[
+                g(mines_image_figure(sv, processed=True, show_truth=bool(truth), neutral=True,
+                                     title="Passe 1 : image traitée et détections")),
+                eq_box("mines_tvg")]),
+            html.Div(className="side", children=[g(mines_geometry_figure(sv["altitude"])), eq_box("mines_shadow")]),
         ]),
+
+        step("③b", f"Classification : mine ou pas ? ({'règles puis IA' if cnn else 'règles'})",
+             "Pour chaque détection, on découpe une vignette de 6,4 × 9,6 m autour du reflet et de l'ombre. "
+             "Les règles d'expert regardent 4 mesures (hauteur, étendue, régularité de l'ombre, reflet). "
+             + ("L'IA (CNN) regarde directement la vignette et donne une probabilité p(mine) ; avec plusieurs "
+                "passes, on moyenne p. " if cnn else
+                "Pour affiner, choisir « CNN » à gauche : un réseau entraîné sur des milliers de vignettes "
+                "simulées regarde la forme du reflet et de l'ombre. ")
+             + f"Résultat : {n_decl} objet(s) déclaré(s) mine par {who}"
+             + (f", dont {n_ok} vraie(s) mine(s) ; {found}/{n_m} mines vues par la détection." if truth else ".")),
+        g(mines_snippets_figure(sv["cands"])),
+        html.Div(className="pad", children=[html.Table(className="table", children=rows) if sv["cands"] else
+                                            html.Div("Aucune ombre d'objet détectée.", className="hint")]),
+        eq_box("mines_rules", *(("mines_cnn",) if cnn else ())),
     ])
     audio = no_update
     if new_survey:

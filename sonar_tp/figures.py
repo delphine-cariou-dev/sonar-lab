@@ -1432,7 +1432,7 @@ SONAR_COPPER = [[0.0, "#000000"], [0.35, "#3b1d08"], [0.65, "#a8622a"], [1.0, "#
 MINE_COLORS = {"objet type mine": "#ef4444", "à vérifier": "#f59e0b", "fond / rocher": "#94a3b8"}
 
 
-def mines_image_figure(sv, processed=True, show_truth=True, height=600):
+def mines_image_figure(sv, processed=True, show_truth=True, height=600, neutral=False, title=None):
     """Image du levé : distance au sol en horizontal (le drone est à gauche, hors image), route en vertical."""
     from sonar_tp.mines import KINDS
     img = sv["img"]["proc_db"] if processed else sv["img"]["raw_db"]
@@ -1447,7 +1447,7 @@ def mines_image_figure(sv, processed=True, show_truth=True, height=600):
                                hovertemplate="distance %{x:.1f} m · route %{y:.1f} m · %{z:.0f} dB<extra></extra>"))
     if processed:
         for k, c in enumerate(sv["cands"], 1):
-            col = MINE_COLORS[c["label"]]
+            col = "#e2e8f0" if neutral else MINE_COLORS[c["label"]]
             fig.add_trace(go.Scatter(x=[c["y"]], y=[c["x"]], mode="markers+text", text=[str(k)],
                                      textposition="top center", textfont=dict(color=col, size=12),
                                      marker=dict(symbol="square-open", size=22, color=col, line=dict(width=2)),
@@ -1462,8 +1462,8 @@ def mines_image_figure(sv, processed=True, show_truth=True, height=600):
                                          hovertemplate=f"vérité : {KINDS[o['kind']]} · {o['height']:.2f} m<extra></extra>"))
     fig.update_xaxes(title="distance au sol depuis la trace du drone (m) →", range=[sv["y"][0], sv["y"][-1]], constrain="domain")
     fig.update_yaxes(title="le long de la route (m)", range=[sv["x"][0], sv["x"][-1]], scaleanchor="x", scaleratio=1, constrain="domain")
-    title = ("② Traité : correction de la perte de propagation (TVG) + normalisation par le fond" if processed
-             else "① Brut : niveau reçu (il chute avec la distance)")
+    title = title or ("Image traitée : TVG + normalisation par le fond" if processed
+                      else "Image brute : niveau reçu (il chute avec la distance)")
     _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
     fig.update_layout(title=dict(text=title, x=0.01, font=dict(size=13)), plot_bgcolor="#000000")
     return fig
@@ -1494,14 +1494,15 @@ def mines_geometry_figure(altitude, height=260):
     return fig
 
 
-def mines_view_figure(view, height=380):
-    """Image traitée d'une passe supplémentaire, dans son propre repère, avec ses détections propres."""
-    img = view["img"]["proc_db"][::2, ::2]
-    fig = go.Figure(go.Heatmap(x=view["y"][::2], y=view["x"][::2], z=img, colorscale=SONAR_COPPER, zmin=-15, zmax=15,
+def mines_view_figure(view, height=380, raw=False):
+    """Image d'une passe supplémentaire (brute ou traitée), dans son propre repère, avec ses détections."""
+    img = (view["img"]["raw_db"] if raw else view["img"]["proc_db"])[::2, ::2]
+    zmin, zmax = (float(np.percentile(img, 2)), float(np.percentile(img, 99.5))) if raw else (-15, 15)
+    fig = go.Figure(go.Heatmap(x=view["y"][::2], y=view["x"][::2], z=img, colorscale=SONAR_COPPER, zmin=zmin, zmax=zmax,
                                showscale=False,
                                hovertemplate="distance %{x:.1f} m · route %{y:.1f} m · %{z:.0f} dB<extra></extra>"))
-    for c in view["cands"]:
-        col = MINE_COLORS[c["label"]]
+    for c in ([] if raw else view["cands"]):
+        col = "#e2e8f0"
         fig.add_trace(go.Scatter(x=[c["y"]], y=[c["x"]], mode="markers", showlegend=False,
                                  marker=dict(symbol="square-open", size=14, color=col, line=dict(width=2)),
                                  hovertemplate=f"{c['label']} · hauteur {c['height']:.2f} m<extra></extra>"))
@@ -1509,4 +1510,71 @@ def mines_view_figure(view, height=380):
     fig.update_yaxes(title="le long de la route (m)", range=[view["x"][0], view["x"][-1]], scaleanchor="x", scaleratio=1, constrain="domain")
     _style(fig, height=height, margin=dict(l=55, r=10, t=36, b=45))
     fig.update_layout(title=dict(text=view["name"], x=0.01, font=dict(size=12)), plot_bgcolor="#000000")
+    return fig
+
+
+def mines_scene_figure(sv, height=520):
+    """Étape ① : le décor vu de dessus. Relief du fond, objets posés, routes du drone (une flèche par passe).
+    Mêmes axes que les images sonar de la passe 1 : distance à sa route en horizontal, route en vertical."""
+    from sonar_tp.mines import KINDS
+    z = sv["relief"]
+    fig = go.Figure(go.Heatmap(x=sv["relief_y"], y=sv["relief_x"], z=z, colorscale="Earth", reversescale=False,
+                               zmin=float(np.percentile(z, 1)), zmax=float(np.percentile(z, 99.5)),
+                               colorbar=dict(title=dict(text="relief (m)", side="right"), thickness=10, len=0.7),
+                               hovertemplate="distance %{x:.1f} m · route %{y:.1f} m · %{z:.2f} m<extra></extra>"))
+    for kind, sym, col in (("cyl", "diamond", "#22d3ee"), ("cone", "diamond", "#22d3ee"), ("rock", "circle", "#f8fafc")):
+        os_ = [o for o in sv["objs"] if o["kind"] == kind]
+        if os_:
+            fig.add_trace(go.Scatter(x=[o["y"] for o in os_], y=[o["x"] for o in os_], mode="markers",
+                                     name=KINDS[kind], marker=dict(symbol=sym, size=11, color=col,
+                                                                   line=dict(width=1, color="#0b1426")),
+                                     customdata=[o["height"] for o in os_],
+                                     hovertemplate=KINDS[kind] + " · %{customdata:.2f} m de haut<extra></extra>"))
+    for i, v in enumerate(sv.get("views", [])):
+        a, b = v["track"]
+        col = C["amber"] if i == 0 else "#94a3b8"
+        fig.add_trace(go.Scatter(x=[a[1], b[1]], y=[a[0], b[0]], mode="lines", showlegend=False,
+                                 line=dict(color=col, width=3 if i == 0 else 2, dash=None if i == 0 else "dash"),
+                                 hoverinfo="skip"))
+        fig.add_annotation(x=b[1], y=b[0], ax=a[1] + 0.8 * (b[1] - a[1]), ay=a[0] + 0.8 * (b[0] - a[0]),
+                           xref="x", yref="y", axref="x", ayref="y", showarrow=True, arrowhead=3, arrowsize=1.5,
+                           arrowcolor=col, text="")
+        fig.add_annotation(x=(a[1] + b[1]) / 2, y=(a[0] + b[0]) / 2, text=f"passe {[1, 3, 2, 4][v['k']]}",
+                           showarrow=False, font=dict(color=col, size=11), bgcolor="rgba(11,20,38,0.7)")
+    fig.update_xaxes(title="distance à la route de la passe 1 (m) →", range=[-14, 122], constrain="domain")
+    fig.update_yaxes(title="le long de la route (m)", range=[-14, 74], scaleanchor="x", scaleratio=1,
+                     constrain="domain")
+    _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
+    fig.update_layout(title=dict(text="Le décor vu de dessus : relief, objets posés, routes du drone", x=0.01,
+                                 font=dict(size=13)), plot_bgcolor="#000000",
+                      legend=dict(orientation="h", y=1.0, x=0.99, xanchor="right", yanchor="bottom"))
+    return fig
+
+
+def mines_snippets_figure(cands, max_n=12, height=None):
+    """Étape ③b : les vignettes reflet + ombre que voient les règles et l'IA, une par détection."""
+    from sonar_tp.mines import PIX, SNIP_X, SNIP_Y
+    cs = [c for c in cands if c.get("snip") is not None][:max_n]
+    if not cs:
+        return go.Figure()
+    ncol = 4
+    nrow = (len(cs) + ncol - 1) // ncol
+    titles = []
+    for k, c in enumerate(cs, 1):
+        t = f"#{k} · " + (f"p(mine) = {c['p']:.2f}" if "p" in c else c["label"])
+        titles.append(t)
+    fig = make_subplots(rows=nrow, cols=ncol, subplot_titles=titles, horizontal_spacing=0.03, vertical_spacing=0.12)
+    xr = (np.arange(SNIP_Y) - 25) * PIX
+    yr = (np.arange(SNIP_X) - SNIP_X // 2) * PIX
+    for k, c in enumerate(cs):
+        r, q = k // ncol + 1, k % ncol + 1
+        fig.add_trace(go.Heatmap(x=xr, y=yr, z=c["snip"] * 15, colorscale=SONAR_COPPER, zmin=-15, zmax=15,
+                                 showscale=False, hovertemplate="%{x:.1f} m · %{y:.1f} m · %{z:.0f} dB<extra></extra>"),
+                      row=r, col=q)
+        fig.update_xaxes(showticklabels=False, row=r, col=q)
+        fig.update_yaxes(showticklabels=False, scaleanchor=f"x{k + 1 if k else ''}", row=r, col=q)
+    for a, c in zip(fig.layout.annotations, cs):
+        a.font = dict(size=11, color=MINE_COLORS[c["label"]])
+    _style(fig, height=height or 170 * nrow + 40, margin=dict(l=10, r=10, t=40, b=10))
+    fig.update_layout(plot_bgcolor="#000000")
     return fig

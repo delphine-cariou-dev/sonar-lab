@@ -319,3 +319,16 @@ input[type="radio"] { accent-color: var(--cyan); }
 .radio-seg.seg3 label { padding: 8px 2px; }
 /* Infobulles de la colonne de gauche : au-dessus de tout, sans sortir de l'écran à gauche */
 .sidebar .tip:hover::after { left: -60px; width: 300px; z-index: 5000; }
+
+/* Chasse aux mines : étapes */
+.mcm-flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 6px; font-size: 13px;
+  color: var(--muted); }
+.mcm-flow span:nth-child(odd) { padding: 4px 10px; border: 1px solid rgba(251,191,36,0.35); border-radius: 999px;
+  color: var(--amber); }
+.mcm-step { display: flex; gap: 12px; align-items: flex-start; margin: 22px 6px 6px; padding-top: 14px;
+  border-top: 1px solid var(--border); }
+.mcm-num { flex: none; min-width: 34px; height: 34px; padding: 0 6px; border-radius: 17px; display: flex;
+  align-items: center; justify-content: center; background: rgba(251,191,36,0.14); color: var(--amber);
+  font-weight: 700; font-size: 15px; }
+.mcm-step-title { font-weight: 600; font-size: 15px; color: #e2e8f0; margin-bottom: 3px; }
+.mcm-step .hint { line-height: 1.5; }

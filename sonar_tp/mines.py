@@ -325,6 +325,8 @@ def _fuse(per_view, objs, tol=1.5):
                  height=float(np.median([m["height"] for m in ms])), length=float(min(m["length"] for m in ms)),
                  irregularity=float(np.median([m["irregularity"] for m in ms])), peak=float(max(m["peak"] for m in ms)),
                  area=float(max(m["area"] for m in ms)))
+        best = max(ms, key=lambda m: m["area"])
+        f["snip"], f["snip_view"] = best.get("snip"), best.get("view", 0)
         f["label"], f["reasons"] = classify(f)
         if all("p" in m for m in ms):                              # fusion des décisions du CNN : moyenne
             f["p"] = float(np.mean([m["p"] for m in ms]))
@@ -359,13 +361,20 @@ def survey(seabed="rides", n_mines=3, n_rocks=4, altitude=15.0, f_khz=100.0, ban
             i = int(np.clip(round(c["x"] / PIX), 0, Ik.shape[0] - 1)); j = int(np.clip(round((c["y"] - Y0) / PIX), 0, Ik.shape[1] - 1))
             c["wx"], c["wy"] = float(Ik[i, j] * PIX), float(Y0 + Jk[i, j] * PIX)
             c["label"], c["reasons"] = classify(c)
+            c["view"] = k
+        for c in cands:
+            c["snip"] = snippet(img["proc_db"], c)                 # vignette reflet + ombre (vue par l'IA)
         if clf is not None and cands:                              # CNN : probabilité « mine » par passe
             p = clf(np.stack([snippet(img["proc_db"], c) for c in cands]),
                     np.stack([features(c, altitude) for c in cands]))
             for c, pk in zip(cands, p):
                 c["p"] = float(pk)
         nx, ny = Ik.shape
-        views.append(dict(k=k, name=VIEW_NAMES[k], img=img, cands=cands,
+        a = np.array([Ik[0, 0] * PIX, Y0 + Jk[0, 0] * PIX])           # route du drone (repère du fond) :
+        b = np.array([Ik[-1, 0] * PIX, Y0 + Jk[-1, 0] * PIX])         # bord proche de la passe, décalé de Y0
+        mid = (a + b) / 2 - np.array([X_LEN / 2, (Y0 + Y1) / 2])
+        nrm = mid / np.linalg.norm(mid)
+        views.append(dict(k=k, name=VIEW_NAMES[k], img=img, cands=cands, track=(a + nrm * Y0, b + nrm * Y0),
                           x=np.arange(nx) * PIX, y=Y0 + np.arange(ny) * PIX))
         per_view.append((k, cands))
     cands = _fuse(per_view, objs)
@@ -373,4 +382,6 @@ def survey(seabed="rides", n_mines=3, n_rocks=4, altitude=15.0, f_khz=100.0, ban
         o["true_height"] = o["height"]
     v0 = views[0]
     return dict(img=v0["img"], cands=cands, objs=objs, note=note, altitude=altitude, f_khz=f_khz, sas=sas,
+                relief=h[::4, ::4], relief_x=np.arange(0, h.shape[0], 4) * PIX,
+                relief_y=Y0 + np.arange(0, h.shape[1], 4) * PIX,
                 looks=looks, n_views=len(views), views=views, x=v0["x"], y=v0["y"])
