@@ -196,6 +196,23 @@ $$
 
 Décision « sous-marin » si P(sous-marin) dépasse le seuil réglé pour Pfa = 5 % sur le jeu de test.
 """,
+    "mines": r"""
+**Chasse aux mines** · drone à l'altitude H, sonar latéral ou SAS à 100-300 kHz
+
+$$
+\sigma = \mu\cos^2 i\ \ \text{(loi de Lambert)},\qquad
+h = H\,\frac{L_{\text{ombre}}}{y + L_{\text{ombre}}}\ \ \text{(hauteur par l'ombre)}
+$$
+
+$$
+TL = 40\log_{10} r + 2\,\alpha\,r,\qquad
+\delta x_{\text{latéral}} = \frac{r\,\lambda}{D}\ \ \text{contre}\ \ \delta x_{\text{SAS}} = \frac{D}{2}
+$$
+
+i : angle entre le rayon et la normale du fond (les faces tournées vers le sonar brillent). Image traitée :
+on rajoute TL (correction TVG, *time-varying gain*) puis on divise par le niveau médian du fond.
+À 100 kHz, α ≈ 35 dB/km : c'est ce qui limite la portée à quelques centaines de mètres.
+""",
     "audio": r"""
 **Son** · le signal reçu est ramené vers une fréquence audible (transposition), son enveloppe est compressée
 pour que l'écho, bien plus faible que l'émission, reste audible sans saturer.

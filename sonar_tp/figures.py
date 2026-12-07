@@ -1423,3 +1423,72 @@ def sas_depth_figure(sa, height=520):
         text=f"③ Profondeur : formation de voies en site (antenne verticale) · fond à {zb:.0f} m",
         x=0.01, font=dict(size=13)))
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Chasse aux mines
+# ---------------------------------------------------------------------------
+SONAR_COPPER = [[0.0, "#000000"], [0.35, "#3b1d08"], [0.65, "#a8622a"], [1.0, "#ffe2b0"]]
+MINE_COLORS = {"objet type mine": "#ef4444", "à vérifier": "#f59e0b", "fond / rocher": "#94a3b8"}
+
+
+def mines_image_figure(sv, processed=True, show_truth=True, height=520):
+    """Image du levé : distance au sol en horizontal (le drone est à gauche, hors image), route en vertical."""
+    from sonar_tp.mines import KINDS
+    img = sv["img"]["proc_db"] if processed else sv["img"]["raw_db"]
+    z = img[::2, ::2]
+    if processed:
+        zmin, zmax = -15.0, 15.0
+    else:
+        zmin, zmax = float(np.percentile(z, 2)), float(np.percentile(z, 99.5))
+    fig = go.Figure(go.Heatmap(x=sv["y"][::2], y=sv["x"][::2], z=z, colorscale=SONAR_COPPER, zmin=zmin, zmax=zmax,
+                               colorbar=dict(title=dict(text="dB / fond" if processed else "dB reçus", side="right"),
+                                             thickness=10, len=0.7),
+                               hovertemplate="distance %{x:.1f} m · route %{y:.1f} m · %{z:.0f} dB<extra></extra>"))
+    if processed:
+        for k, c in enumerate(sv["cands"], 1):
+            col = MINE_COLORS[c["label"]]
+            fig.add_trace(go.Scatter(x=[c["y"]], y=[c["x"]], mode="markers+text", text=[str(k)],
+                                     textposition="top center", textfont=dict(color=col, size=12),
+                                     marker=dict(symbol="square-open", size=22, color=col, line=dict(width=2)),
+                                     hovertemplate=f"{k} · {c['label']} · hauteur {c['height']:.2f} m<extra></extra>",
+                                     showlegend=False))
+        if show_truth:
+            for o in sv["objs"]:
+                fig.add_trace(go.Scatter(x=[o["y"]], y=[o["x"]], mode="markers", showlegend=False,
+                                         marker=dict(symbol="cross-thin-open", size=11,
+                                                     color="#22d3ee" if o["kind"] != "rock" else "white",
+                                                     line=dict(width=2)),
+                                         hovertemplate=f"vérité : {KINDS[o['kind']]} · {o['height']:.2f} m<extra></extra>"))
+    fig.update_xaxes(title="distance au sol depuis la trace du drone (m) →", range=[sv["y"][0], sv["y"][-1]])
+    fig.update_yaxes(title="le long de la route (m)", range=[sv["x"][0], sv["x"][-1]], scaleanchor="x", scaleratio=1)
+    title = ("② Traité : correction de la perte de propagation (TVG) + normalisation par le fond" if processed
+             else "① Brut : niveau reçu (il chute avec la distance)")
+    _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
+    fig.update_layout(title=dict(text=title, x=0.01, font=dict(size=13)), plot_bgcolor="#000000")
+    return fig
+
+
+def mines_geometry_figure(altitude, height=260):
+    """Schéma de profil : le drone, le rayon qui rase le sommet d'un objet, et l'ombre derrière."""
+    H, y1, h = altitude, 40.0, 0.6 * 6                                 # objet grossi ×6 pour la lisibilité
+    y_end = y1 * H / (H - h)
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=[0, 60], y=[0, 0], mode="lines", line=dict(color="#a8622a", width=3), hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=[y1 - 1.5, y1 - 1.5, y1, y1], y=[0, h, h, 0], fill="toself", fillcolor=SUB_COLOR,
+                             line=dict(color="white", width=1), hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=[0, y_end], y=[H, 0], mode="lines", line=dict(color=C["amber"], dash="dash"),
+                             hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=[y1, y_end], y=[0, 0], mode="lines", line=dict(color="#020617", width=8),
+                             hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=[0], y=[H], mode="markers+text", text=["drone"], textposition="top right",
+                             marker=dict(size=12, color=C["amber"]), hoverinfo="skip"))
+    fig.add_annotation(x=(y1 + y_end) / 2, y=-1.2, text="ombre L", showarrow=False, font=dict(color="white"))
+    fig.add_annotation(x=y1 - 0.8, y=h + 1.2, text="h", showarrow=False, font=dict(color="white"))
+    fig.add_annotation(x=8, y=H / 2, text=f"H = {altitude:.0f} m", showarrow=False, font=dict(color=C["muted"]))
+    fig.update_xaxes(title="distance au sol y (m)", range=[-2, 60])
+    fig.update_yaxes(title="hauteur (m)", range=[-3, H + 4])
+    _style(fig, height=height, margin=dict(l=50, r=10, t=30, b=40))
+    fig.update_layout(showlegend=False, title=dict(text="Pourquoi l'ombre donne la hauteur : h = H · L / (y + L)",
+                                                   x=0.01, font=dict(size=12)))
+    return fig

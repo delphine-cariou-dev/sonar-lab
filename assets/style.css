@@ -306,3 +306,7 @@ input[type="radio"] { accent-color: var(--cyan); }
 .eq-item { font-size: 12.5px; color: #cbd5e1; }
 .eq-item p { margin: 4px 0; }
 .eq-item mjx-container { font-size: 105% !important; }
+
+/* Bascule de mode (lutte anti-sous-marine / chasse aux mines) dans l'en-tête */
+.mode-switch { margin-left: auto; margin-right: 16px; }
+.mode-switch label { padding: 6px 14px; }

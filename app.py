@@ -24,8 +24,11 @@ from sonar_tp.environment import load_netcdf_environment, synthetic_environment
 from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.equations import LAYER_EQ, TAB_EQ, eq_box
+from sonar_tp.mines import SEABEDS, litto3d_files, survey as mines_survey
+from sonar_tp.figures import MINE_COLORS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
-                              ia2_screen_figure, sas_depth_figure, sas_map_figure, sas_raw_figure,
+                              ia2_screen_figure, mines_geometry_figure, mines_image_figure, sas_depth_figure,
+                              sas_map_figure, sas_raw_figure,
                               map_figure, zoom_figure,
                               ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
@@ -236,6 +239,48 @@ env0 = get_env(first_key)
 SUB0, SHIP0 = default_scenario(env0)
 
 app = Dash(__name__, title="Ping & Seek · cache-cache sous la thermocline", update_title=None)
+
+# ---------------------------------------------------------------------------
+# Mode « Chasse aux mines » : drone + sonar latéral / SAS, fond, mines, rochers
+# ---------------------------------------------------------------------------
+def _num(id_, label, value, mn, mx, step, tip_text=None):
+    return html.Div([html.Label(label, className="field-label"),
+                     dcc.Input(id=id_, type="number", value=value, min=mn, max=mx, step=step, className="num",
+                               debounce=True)])
+
+
+MCM_LAYOUT = html.Div(id="mcm-layout", className="layout", style={"display": "none"}, children=[
+    html.Aside(className="sidebar", children=[
+        card("Le levé", [
+            html.Div("Un drone sous-marin suit une ligne droite à quelques mètres du fond et image sur son côté "
+                     "(tribord) une bande de 100 m.", className="hint"),
+            html.Label("Fond", className="field-label"),
+            dcc.RadioItems(id="mcm-seabed", value="rides", className="radio-list", options=[
+                {"label": v, "value": k} for k, v in SEABEDS.items()]),
+            html.Div(id="mcm-litto-hint", className="hint"),
+            html.Div(className="grid2", children=[
+                _num("mcm-mines", "Mines", 3, 0, 8, 1), _num("mcm-rocks", "Rochers (leurres)", 4, 0, 12, 1)]),
+            html.Div(className="grid2", children=[
+                _num("mcm-alt", "Altitude du drone (m)", 15, 3, 40, 1),
+                _num("mcm-freq", "Fréquence (kHz)", 100, 50, 400, 10)]),
+            html.Label("Antenne", className="field-label"),
+            dcc.RadioItems(id="mcm-sas", value="sas", className="radio-seg amber-seg", options=[
+                {"label": "SAS", "value": "sas"}, {"label": "Latéral classique", "value": "lat"}]),
+            dcc.Checklist(id="mcm-truth", value=["on"], className="checks", options=[
+                {"label": "Afficher la vérité (croix)", "value": "on"}]),
+            html.Button("▶  LANCER LE LEVÉ", id="mcm-btn", className="ping-btn"),
+            html.Div(id="mcm-msg", className="hint"),
+        ]),
+    ]),
+    html.Main(className="main", children=[
+        html.Div(className="panel", children=[
+            html.Div(id="mcm-body", children=html.Div(
+                "Réglez le levé à gauche puis cliquez sur « Lancer le levé ».", className="paths hint")),
+        ]),
+    ]),
+])
+
+
 app.layout = html.Div(className="app", children=[
     dcc.Store(id="sub", data=SUB0),
     dcc.Store(id="ship", data=SHIP0),
@@ -246,9 +291,13 @@ app.layout = html.Div(className="app", children=[
                       html.Div("Cache-cache acoustique sous la thermocline · propagation, détection, IA",
                                className="brand-sub")]),
         ]),
+        dcc.RadioItems(id="app-mode", value="asw", className="radio-seg mode-switch", options=[
+            {"label": "Lutte anti-sous-marine", "value": "asw"},
+            {"label": "Chasse aux mines", "value": "mcm"}]),
         html.Div(id="badge", className="badge"),
     ]),
-    html.Div(className="layout", children=[
+    MCM_LAYOUT,
+    html.Div(id="asw-layout", className="layout", children=[
         # ---------------- Panneau de contrôle ----------------
         html.Aside(className="sidebar", children=[
             card("Environnement", [
@@ -1152,6 +1201,103 @@ def render_method(tab, key):
     return html.Div(className="method-grid", children=[
         md, html.Div(children=[html.Div("Dernier ping : paramètres de calcul", className="card-title"),
                                table, zoom])])
+
+
+# ---------------------------------------------------------------------------
+# Chasse aux mines : callbacks
+# ---------------------------------------------------------------------------
+@app.callback(Output("asw-layout", "style"), Output("mcm-layout", "style"), Input("app-mode", "value"))
+def switch_mode(mode):
+    hide = {"display": "none"}
+    return (hide, {}) if mode == "mcm" else ({}, hide)
+
+
+@app.callback(Output("mcm-litto-hint", "children"), Input("mcm-seabed", "value"))
+def litto_hint(seabed):
+    if seabed != "litto3d":
+        return ""
+    files = litto3d_files()
+    if files:
+        return f"{len(files)} dalle(s) Litto3D trouvée(s) dans data/litto3d/ : une fenêtre est tirée au hasard."
+    return ("Aucune dalle dans data/litto3d/. Télécharger une dalle « MNT 1 m » (.asc) de Litto3D sur "
+            "diffusion.shom.fr (Données de référence > Lidar – Litto3D), la mettre dans data/litto3d/. "
+            "En attendant, le fond est synthétique.")
+
+
+MCM = {}
+
+
+@app.callback(
+    Output("mcm-body", "children"), Output("mcm-msg", "children"), Output("mcm-btn", "children"),
+    Input("mcm-btn", "n_clicks"), Input("mcm-truth", "value"),
+    State("mcm-seabed", "value"), State("mcm-mines", "value"), State("mcm-rocks", "value"),
+    State("mcm-alt", "value"), State("mcm-freq", "value"), State("mcm-sas", "value"),
+    prevent_initial_call=True,
+)
+def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas):
+    from dash import ctx
+    if ctx.triggered_id == "mcm-btn" or "sv" not in MCM:
+        MCM["sv"] = mines_survey(seabed, int(n_mines or 0), int(n_rocks or 0), float(alt or 15), float(freq or 100),
+                                 30.0, sas == "sas", seed=int(n or 0))
+    sv = MCM["sv"]
+    inf = sv["img"]["info"]
+    found = sum(o.get("found", False) for o in sv["objs"] if o["kind"] != "rock")
+    n_m = sum(o["kind"] != "rock" for o in sv["objs"])
+    rows = [html.Tr([html.Th(h) for h in ("#", "distance", "hauteur (ombre)", "étendue", "reflet",
+                                          "décision", "critères", "vérité")])]
+    for k, c in enumerate(sv["cands"], 1):
+        rows.append(html.Tr([html.Td(str(k)), html.Td(f"{c['y']:.0f} m"), html.Td(f"{c['height']:.2f} m"),
+                             html.Td(f"{c['length']:.1f} m"), html.Td(f"{c['peak']:+.0f} dB"),
+                             html.Td(html.B(c["label"]), style={"color": MINE_COLORS[c["label"]]}),
+                             html.Td(" · ".join(c["reasons"])), html.Td(c["truth"])]))
+    lat = "SAS" if sv["sas"] else "sonar latéral classique"
+    body = html.Div(children=[
+        html.Div(className="hint pad", children=[
+            html.B(f"Levé : {SEABEDS[seabed]}" + (f" ({sv['note']})" if sv["note"] else "") + f" · {lat} · "
+                   f"{sv['f_khz']:.0f} kHz · drone à {sv['altitude']:.0f} m du fond. "),
+            f"Absorption {inf['alpha']:.0f} dB/km. Résolution : {inf['res_r'] * 100:.1f} cm en distance ; "
+            + (f"{inf['res_x_near'] * 100:.0f} cm le long de la route partout (SAS)." if sv["sas"] else
+               f"le long de la route, {inf['res_x_near'] * 100:.0f} cm à {sv['y'][0]:.0f} m mais "
+               f"{inf['res_x_far']:.1f} m à {sv['y'][-1]:.0f} m (sonar latéral : r·λ/D)."),
+        ]),
+        dcc.Graph(figure=mines_image_figure(sv, processed=False), config={"displaylogo": False}),
+        dcc.Graph(figure=mines_image_figure(sv, processed=True, show_truth=bool(truth)),
+                  config={"displaylogo": False}),
+        html.Div(className="hint pad", children=[
+            html.B("Comment lire l'image. "),
+            "Le drone est à gauche, hors image ; le son part vers la droite. Un objet posé renvoie un reflet clair "
+            "sur sa face tournée vers le drone, puis laisse une OMBRE noire derrière lui : aucun son n'y arrive. "
+            "Plus l'objet est haut et loin, plus l'ombre est longue. Les rides de sable font des stries, les "
+            "roches des ombres irrégulières. Carrés : objets détectés (rouge = type mine, orange = à vérifier, "
+            "gris = fond ou rocher) ; croix : vérité (cyan = mine, blanc = rocher)."]),
+        html.Div(className="row", children=[
+            html.Div(className="grow", children=[html.Div(className="pad", children=[
+                html.B(f"③ Détection par l'ombre puis classification par règles · {found}/{n_m} mines détectées"),
+                html.Table(className="table", children=rows) if sv["cands"] else
+                html.Div("Aucune ombre d'objet détectée.", className="hint")])]),
+            html.Div(className="side", children=[dcc.Graph(figure=mines_geometry_figure(sv["altitude"]),
+                                                           config={"displaylogo": False}),
+                                                 html.Div(className="hint pad", children=[
+                "Les règles (hauteur 0,35-0,65 m, étendue ≤ 2,6 m, ombre régulière, reflet net) servent de "
+                "référence. Sur 10 levés simulés par cas, mines détectées : sable 30/30 en SAS contre 11/30 en "
+                "latéral classique ; rides 28/30 contre 12/30 ; roches 9/30 contre 7/30. Les fausses « type mine » "
+                "(surtout des rochers) vont de 4 à 15 pour 10 levés : c'est ce qu'un classifieur appris (CNN sur "
+                "les vignettes reflet + ombre) devrait améliorer."])]),
+        ]),
+        eq_box("mines", "absorption"),
+    ])
+    return body, f"{len(sv['cands'])} objet(s) détecté(s) · {found}/{n_m} mines trouvées", "▶  LANCER LE LEVÉ"
+
+
+app.clientside_callback(
+    """
+    function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        return '⏳  Levé en cours…';
+    }
+    """,
+    Output("mcm-btn", "children", allow_duplicate=True), Input("mcm-btn", "n_clicks"), prevent_initial_call=True,
+)
 
 
 if __name__ == "__main__":
