@@ -1263,6 +1263,14 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views):
                              html.Td(html.B(c["label"]), style={"color": MINE_COLORS[c["label"]]}),
                              html.Td(" · ".join(c["reasons"])), html.Td(c["truth"])]))
     lat = "SAS" if sv["sas"] else "sonar latéral classique"
+    warn = []
+    if sv["altitude"] > 0.15 * sv["y"][-1]:
+        warn.append(f"⚠ Drone haut ({sv['altitude']:.0f} m pour {sv['y'][-1]:.0f} m de portée) : les ombres sont "
+                    f"courtes (L = h·y/(H−h) ≈ {0.55 * 50 / (sv['altitude'] - 0.55):.1f} m pour une mine à 50 m). "
+                    f"Règle pratique : altitude ≈ 10 % de la portée.")
+    if inf["snr_far"] < 6:
+        warn.append(f"⚠ Bout de fauchée dans le bruit (RSB ≈ {inf['snr_far']:.0f} dB à {sv['y'][-1]:.0f} m) : "
+                    f"absorption {inf['alpha']:.0f} dB/km à {sv['f_khz']:.0f} kHz. Baisser la fréquence ou la portée.")
     body = html.Div(children=[
         html.Div(className="hint pad", children=[
             html.B(f"Levé : {SEABEDS[seabed]}" + (f" ({sv['note']})" if sv["note"] else "") + f" · {lat} · "
@@ -1273,6 +1281,7 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views):
                f"le long de la route, {inf['res_x_near'] * 100:.0f} cm à {sv['y'][0]:.0f} m mais "
                f"{inf['res_x_far']:.1f} m à {sv['y'][-1]:.0f} m (sonar latéral : r·λ/D)."),
         ]),
+        *[html.Div(w, className="hint pad", style={"color": "#fbbf24"}) for w in warn],
         dcc.Graph(figure=mines_image_figure(sv, processed=False), config={"displaylogo": False}),
         dcc.Graph(figure=mines_image_figure(sv, processed=True, show_truth=bool(truth)),
                   config={"displaylogo": False}),
@@ -1310,7 +1319,8 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views):
         ]),
         eq_box("mines", "absorption"),
     ])
-    return body, f"{len(sv['cands'])} objet(s) détecté(s) · {found}/{n_m} mines trouvées", "▶  LANCER LE LEVÉ"
+    return body, (f"{len(sv['cands'])} objet(s) détecté(s) · {found}/{n_m} mines trouvées · {nv} passe(s), "
+                  f"{sv['looks']} ping(s). Après un changement de réglage, relancez le levé."), "▶  LANCER LE LEVÉ"
 
 
 app.clientside_callback(

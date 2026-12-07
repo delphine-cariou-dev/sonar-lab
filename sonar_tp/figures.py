@@ -1432,7 +1432,7 @@ SONAR_COPPER = [[0.0, "#000000"], [0.35, "#3b1d08"], [0.65, "#a8622a"], [1.0, "#
 MINE_COLORS = {"objet type mine": "#ef4444", "à vérifier": "#f59e0b", "fond / rocher": "#94a3b8"}
 
 
-def mines_image_figure(sv, processed=True, show_truth=True, height=520):
+def mines_image_figure(sv, processed=True, show_truth=True, height=600):
     """Image du levé : distance au sol en horizontal (le drone est à gauche, hors image), route en vertical."""
     from sonar_tp.mines import KINDS
     img = sv["img"]["proc_db"] if processed else sv["img"]["raw_db"]
@@ -1460,8 +1460,8 @@ def mines_image_figure(sv, processed=True, show_truth=True, height=520):
                                                      color="#22d3ee" if o["kind"] != "rock" else "white",
                                                      line=dict(width=2)),
                                          hovertemplate=f"vérité : {KINDS[o['kind']]} · {o['height']:.2f} m<extra></extra>"))
-    fig.update_xaxes(title="distance au sol depuis la trace du drone (m) →", range=[sv["y"][0], sv["y"][-1]])
-    fig.update_yaxes(title="le long de la route (m)", range=[sv["x"][0], sv["x"][-1]], scaleanchor="x", scaleratio=1)
+    fig.update_xaxes(title="distance au sol depuis la trace du drone (m) →", range=[sv["y"][0], sv["y"][-1]], constrain="domain")
+    fig.update_yaxes(title="le long de la route (m)", range=[sv["x"][0], sv["x"][-1]], scaleanchor="x", scaleratio=1, constrain="domain")
     title = ("② Traité : correction de la perte de propagation (TVG) + normalisation par le fond" if processed
              else "① Brut : niveau reçu (il chute avec la distance)")
     _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
@@ -1505,8 +1505,8 @@ def mines_view_figure(view, height=380):
         fig.add_trace(go.Scatter(x=[c["y"]], y=[c["x"]], mode="markers", showlegend=False,
                                  marker=dict(symbol="square-open", size=14, color=col, line=dict(width=2)),
                                  hovertemplate=f"{c['label']} · hauteur {c['height']:.2f} m<extra></extra>"))
-    fig.update_xaxes(title="distance au sol (m) →", range=[view["y"][0], view["y"][-1]])
-    fig.update_yaxes(title="le long de la route (m)", range=[view["x"][0], view["x"][-1]], scaleanchor="x", scaleratio=1)
+    fig.update_xaxes(title="distance au sol (m) →", range=[view["y"][0], view["y"][-1]], constrain="domain")
+    fig.update_yaxes(title="le long de la route (m)", range=[view["x"][0], view["x"][-1]], scaleanchor="x", scaleratio=1, constrain="domain")
     _style(fig, height=height, margin=dict(l=55, r=10, t=36, b=45))
     fig.update_layout(title=dict(text=view["name"], x=0.01, font=dict(size=12)), plot_bgcolor="#000000")
     return fig
