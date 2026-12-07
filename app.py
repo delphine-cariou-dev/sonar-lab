@@ -25,6 +25,7 @@ from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.equations import LAYER_EQ, TAB_EQ, eq_box
 from sonar_tp.mines import SEABEDS, litto3d_files, survey as mines_survey
+from sonar_tp.figures import mines_view_figure
 from sonar_tp.figures import MINE_COLORS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
                               ia2_screen_figure, mines_geometry_figure, mines_image_figure, sas_depth_figure,
@@ -263,6 +264,13 @@ MCM_LAYOUT = html.Div(id="mcm-layout", className="layout", style={"display": "no
             html.Div(className="grid2", children=[
                 _num("mcm-alt", "Altitude du drone (m)", 15, 3, 40, 1),
                 _num("mcm-freq", "Fréquence (kHz)", 100, 50, 400, 10)]),
+            html.Div(className="grid2", children=[
+                html.Div(children=[html.Label("Pings moyennés", className="field-label"),
+                                   dcc.RadioItems(id="mcm-looks", value=1, className="radio-seg amber-seg",
+                                                  options=[{"label": str(v), "value": v} for v in (1, 4, 16)])]),
+                html.Div(children=[html.Label("Vues (passes)", className="field-label"),
+                                   dcc.RadioItems(id="mcm-views", value=1, className="radio-seg amber-seg",
+                                                  options=[{"label": str(v), "value": v} for v in (1, 2, 4)])])]),
             html.Label("Antenne", className="field-label"),
             dcc.RadioItems(id="mcm-sas", value="sas", className="radio-seg amber-seg", options=[
                 {"label": "SAS", "value": "sas"}, {"label": "Latéral classique", "value": "lat"}]),
@@ -1232,21 +1240,25 @@ MCM = {}
     Input("mcm-btn", "n_clicks"), Input("mcm-truth", "value"),
     State("mcm-seabed", "value"), State("mcm-mines", "value"), State("mcm-rocks", "value"),
     State("mcm-alt", "value"), State("mcm-freq", "value"), State("mcm-sas", "value"),
+    State("mcm-looks", "value"), State("mcm-views", "value"),
     prevent_initial_call=True,
 )
-def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas):
+def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views):
     from dash import ctx
     if ctx.triggered_id == "mcm-btn" or "sv" not in MCM:
         MCM["sv"] = mines_survey(seabed, int(n_mines or 0), int(n_rocks or 0), float(alt or 15), float(freq or 100),
-                                 30.0, sas == "sas", seed=int(n or 0))
+                                 30.0, sas == "sas", seed=int(n or 0), looks=int(looks or 1),
+                                 n_views=int(views or 1))
     sv = MCM["sv"]
     inf = sv["img"]["info"]
     found = sum(o.get("found", False) for o in sv["objs"] if o["kind"] != "rock")
     n_m = sum(o["kind"] != "rock" for o in sv["objs"])
-    rows = [html.Tr([html.Th(h) for h in ("#", "distance", "hauteur (ombre)", "étendue", "reflet",
+    nv = sv["n_views"]
+    rows = [html.Tr([html.Th(h) for h in ("#", "distance", "vues", "hauteur (ombre)", "étendue", "reflet",
                                           "décision", "critères", "vérité")])]
     for k, c in enumerate(sv["cands"], 1):
-        rows.append(html.Tr([html.Td(str(k)), html.Td(f"{c['y']:.0f} m"), html.Td(f"{c['height']:.2f} m"),
+        rows.append(html.Tr([html.Td(str(k)), html.Td(f"{c['y']:.0f} m"), html.Td(f"{c.get('n_views', 1)}/{nv}"),
+                             html.Td(f"{c['height']:.2f} m"),
                              html.Td(f"{c['length']:.1f} m"), html.Td(f"{c['peak']:+.0f} dB"),
                              html.Td(html.B(c["label"]), style={"color": MINE_COLORS[c["label"]]}),
                              html.Td(" · ".join(c["reasons"])), html.Td(c["truth"])]))
@@ -1254,7 +1266,8 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas):
     body = html.Div(children=[
         html.Div(className="hint pad", children=[
             html.B(f"Levé : {SEABEDS[seabed]}" + (f" ({sv['note']})" if sv["note"] else "") + f" · {lat} · "
-                   f"{sv['f_khz']:.0f} kHz · drone à {sv['altitude']:.0f} m du fond. "),
+                   f"{sv['f_khz']:.0f} kHz · drone à {sv['altitude']:.0f} m du fond · {sv['looks']} ping(s) "
+                   f"moyenné(s) · {nv} passe(s). "),
             f"Absorption {inf['alpha']:.0f} dB/km. Résolution : {inf['res_r'] * 100:.1f} cm en distance ; "
             + (f"{inf['res_x_near'] * 100:.0f} cm le long de la route partout (SAS)." if sv["sas"] else
                f"le long de la route, {inf['res_x_near'] * 100:.0f} cm à {sv['y'][0]:.0f} m mais "
@@ -1263,6 +1276,16 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas):
         dcc.Graph(figure=mines_image_figure(sv, processed=False), config={"displaylogo": False}),
         dcc.Graph(figure=mines_image_figure(sv, processed=True, show_truth=bool(truth)),
                   config={"displaylogo": False}),
+        *([html.Div(className="hint pad", children=[
+            html.B(f"Passes supplémentaires ({nv - 1}). "),
+            "Même carré de fond, imagé depuis un autre côté : chaque image est dans le repère de sa passe (drone "
+            "à gauche). Les ombres changent de direction et de longueur avec l'angle de vue. Les détections des "
+            "différentes passes sont ensuite regroupées par position sur le fond (carrés de l'image ②) : hauteur "
+            "médiane, étendue minimale, reflet maximal, puis les mêmes règles."]),
+           html.Div(className="row", children=[
+               html.Div(className="grow", children=dcc.Graph(figure=mines_view_figure(v),
+                                                             config={"displaylogo": False}))
+               for v in sv["views"][1:]])] if nv > 1 else []),
         html.Div(className="hint pad", children=[
             html.B("Comment lire l'image. "),
             "Le drone est à gauche, hors image ; le son part vers la droite. Un objet posé renvoie un reflet clair "
@@ -1279,10 +1302,11 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas):
                                                            config={"displaylogo": False}),
                                                  html.Div(className="hint pad", children=[
                 "Les règles (hauteur 0,35-0,65 m, étendue ≤ 2,6 m, ombre régulière, reflet net) servent de "
-                "référence. Sur 10 levés simulés par cas, mines détectées : sable 30/30 en SAS contre 11/30 en "
-                "latéral classique ; rides 28/30 contre 12/30 ; roches 9/30 contre 7/30. Les fausses « type mine » "
-                "(surtout des rochers) vont de 4 à 15 pour 10 levés : c'est ce qu'un classifieur appris (CNN sur "
-                "les vignettes reflet + ombre) devrait améliorer."])]),
+                "référence. Mines détectées sur 10 levés (30 mines), 1 → 4 passes : sable SAS 30 → 30, latéral "
+                "11 → 30 ; rides SAS 28 → 30, latéral 12 → 29 ; roches SAS 9 → 22. Moyenner les pings ne change "
+                "presque rien : le chatoiement est déjà lissé par la largeur du faisceau. Sur fond rocheux, les "
+                "fausses « type mine » explosent avec 4 passes (le fond a des centaines de blocs) : les règles "
+                "ne suffisent plus, il faut un classifieur appris ou la détection de changement."])]),
         ]),
         eq_box("mines", "absorption"),
     ])

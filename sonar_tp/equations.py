@@ -212,6 +212,14 @@ $$
 i : angle entre le rayon et la normale du fond (les faces tournées vers le sonar brillent). Image traitée :
 on rajoute TL (correction TVG, *time-varying gain*) puis on divise par le niveau médian du fond.
 À 100 kHz, α ≈ 35 dB/km : c'est ce qui limite la portée à quelques centaines de mètres.
+
+$$
+\frac{\sigma_I}{\langle I\rangle} = \frac{1}{\sqrt{N}}\ \ \text{(moyennage de N pings, multi-vues incohérent)}
+$$
+
+Le chatoiement (*speckle*) a un écart-type égal à sa moyenne ; moyenner N pings décorrélés le divise par √N.
+Plusieurs vues (*multi-aspect*) : chaque passe sous un autre angle donne une nouvelle ombre ; on fusionne les
+mesures (hauteur médiane, étendue minimale, reflet maximal) avant de classer.
 """,
     "audio": r"""
 **Son** · le signal reçu est ramené vers une fréquence audible (transposition), son enveloppe est compressée

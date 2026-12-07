@@ -149,7 +149,7 @@ def add_objects(h, mu, objs, rng):
 # ---------------------------------------------------------------------------
 # 3-6. Image sonar
 # ---------------------------------------------------------------------------
-def render(h, mu, spec, altitude, f_khz, bandwidth_khz, sas, rng, sl_db=210.0, nl_db=50.0):
+def render(h, mu, spec, altitude, f_khz, bandwidth_khz, sas, rng, sl_db=210.0, nl_db=50.0, looks=1):
     """Image sonar latérale du fond. Renvoie dict(raw_db, proc_db, shadow, info)."""
     nx, ny = h.shape
     y = Y0 + np.arange(ny) * PIX
@@ -170,7 +170,13 @@ def render(h, mu, spec, altitude, f_khz, bandwidth_khz, sas, rng, sl_db=210.0, n
     tl = 40 * np.log10(r) + 2 * alpha * r / 1000
     px_area_db = 10 * np.log10(PIX * PIX)
     el = sl_db - tl + 10 * np.log10(np.maximum(sigma, 1e-12)) + px_area_db
-    inten = 10 ** (el / 10) * rng.exponential(1.0, el.shape) + 10 ** (nl_db / 10) * rng.exponential(1.0, el.shape)
+    # Chatoiement (speckle) : chaque ping tire une intensité exponentielle (écart-type = moyenne). Moyenner N pings
+    # décorrélés (multi-vues, *multi-look*) divise l'écart-type relatif par √N, sans changer le niveau moyen.
+    looks = max(int(looks), 1)
+    inten = np.zeros_like(el)
+    for _ in range(looks):
+        inten += 10 ** (el / 10) * rng.exponential(1.0, el.shape) + 10 ** (nl_db / 10) * rng.exponential(1.0, el.shape)
+    inten /= looks
     # résolution : SAS = D/2 partout ; sonar latéral classique = r·λ/D (se dégrade avec la distance)
     lam = C / (f_khz * 1000)
     D = 0.5 if sas else 1.0
@@ -187,7 +193,7 @@ def render(h, mu, spec, altitude, f_khz, bandwidth_khz, sas, rng, sl_db=210.0, n
     ref = ndimage.median_filter(tvg[::4, ::4], size=(15, 15))
     ref = ndimage.zoom(ref, (nx / ref.shape[0], ny / ref.shape[1]), order=1)[:nx, :ny]
     proc_db = tvg - ref
-    info = dict(alpha=alpha, res_r=res_r, res_x_near=float(res_x[0]), res_x_far=float(res_x[-1]), lam=lam, D=D,
+    info = dict(looks=looks, alpha=alpha, res_r=res_r, res_x_near=float(res_x[0]), res_x_far=float(res_x[-1]), lam=lam, D=D,
                 snr_far=float(np.median(el[:, -50:][~shadow[:, -50:]]) - nl_db))
     return dict(raw_db=raw_db, proc_db=proc_db, shadow=shadow, info=info)
 
@@ -261,22 +267,70 @@ def associate(c, objs, tol=2.0):
     return None
 
 
+VIEWS = {1: (0,), 2: (0, 2), 4: (0, 1, 2, 3)}
+VIEW_NAMES = {0: "passe 1 · drone à l'ouest, cap nord", 1: "passe 3 · drone au sud, cap est",
+              2: "passe 2 · drone à l'est, cap sud", 3: "passe 4 · drone au nord, cap ouest"}
+
+
+def _fuse(per_view, objs, tol=1.5):
+    """Fusion multi-vues au niveau des caractéristiques (*feature-level fusion*) : on regroupe les détections
+    des différentes passes qui tombent au même endroit du fond, puis on combine leurs mesures :
+    hauteur = médiane (l'ombre la mesure à chaque passe), étendue = minimum (un cylindre vu par le bout est
+    court, un rocher massif reste large), irrégularité = médiane, reflet = maximum (la meilleure incidence)."""
+    pts = [(v, c) for v, cs in per_view for c in cs]
+    groups = []
+    for v, c in sorted(pts, key=lambda t: -t[1]["area"]):
+        for g in groups:
+            if np.hypot(g["x"] - c["wx"], g["y"] - c["wy"]) < tol + 1.0 and v not in g["views"]:
+                g["members"].append(c); g["views"].append(v)
+                g["x"] = float(np.mean([m["wx"] for m in g["members"]])); g["y"] = float(np.mean([m["wy"] for m in g["members"]]))
+                break
+        else:
+            groups.append(dict(x=c["wx"], y=c["wy"], members=[c], views=[v]))
+    fused = []
+    for g in groups:
+        ms = g["members"]
+        f = dict(x=g["x"], y=g["y"], views=sorted(g["views"]), n_views=len(ms),
+                 height=float(np.median([m["height"] for m in ms])), length=float(min(m["length"] for m in ms)),
+                 irregularity=float(np.median([m["irregularity"] for m in ms])), peak=float(max(m["peak"] for m in ms)),
+                 area=float(max(m["area"] for m in ms)))
+        f["label"], f["reasons"] = classify(f)
+        t = associate(f, objs)
+        f["truth"] = KINDS[t["kind"]] if t else "fond"
+        if t is not None:
+            t["found"] = True
+        fused.append(f)
+    fused.sort(key=lambda c: (c["x"], c["y"]))
+    return fused
+
+
 def survey(seabed="rides", n_mines=3, n_rocks=4, altitude=15.0, f_khz=100.0, bandwidth_khz=30.0, sas=True,
-           seed=0):
-    """Un levé complet : fond + objets -> image brute et traitée -> détections classées + vérité."""
+           seed=0, looks=1, n_views=1):
+    """Un levé complet : fond + objets -> une image par passe -> détections par passe -> fusion -> vérité.
+    Plusieurs vues (*multi-aspect*) : le même carré de fond est imagé depuis 2 côtés opposés (2 vues) ou depuis
+    les 4 points cardinaux (4 vues) ; pour les passes est-ouest la bande imagée ne fait que 60 m de large."""
     rng = np.random.default_rng(seed)
     h, mu, note = make_seabed(seabed, rng)
     objs = place_objects(n_mines, n_rocks, rng)
     h, mu, spec = add_objects(h, mu, objs, rng)
-    img = render(h, mu, spec, altitude, f_khz, bandwidth_khz, sas, rng)
-    cands = detect(img["proc_db"], altitude)
-    for c in cands:
-        c["label"], c["reasons"] = classify(c)
-        t = associate(c, objs)
-        c["truth"] = KINDS[t["kind"]] if t else "fond"
-        if t is not None:
-            t["found"] = True
+    I, J = np.indices(h.shape)
+    views, per_view = [], []
+    for k in VIEWS.get(int(n_views), (0,)):
+        rot = lambda a: np.ascontiguousarray(np.rot90(a, k))
+        img = render(rot(h), rot(mu), rot(spec), altitude, f_khz, bandwidth_khz, sas, rng, looks=looks)
+        cands = detect(img["proc_db"], altitude)
+        Ik, Jk = rot(I), rot(J)
+        for c in cands:                                            # repère de la passe -> repère du fond
+            i = int(np.clip(round(c["x"] / PIX), 0, Ik.shape[0] - 1)); j = int(np.clip(round((c["y"] - Y0) / PIX), 0, Ik.shape[1] - 1))
+            c["wx"], c["wy"] = float(Ik[i, j] * PIX), float(Y0 + Jk[i, j] * PIX)
+            c["label"], c["reasons"] = classify(c)
+        nx, ny = Ik.shape
+        views.append(dict(k=k, name=VIEW_NAMES[k], img=img, cands=cands,
+                          x=np.arange(nx) * PIX, y=Y0 + np.arange(ny) * PIX))
+        per_view.append((k, cands))
+    cands = _fuse(per_view, objs)
     for o in objs:
         o["true_height"] = o["height"]
-    return dict(img=img, cands=cands, objs=objs, note=note, altitude=altitude, f_khz=f_khz, sas=sas,
-                x=np.arange(h.shape[0]) * PIX, y=Y0 + np.arange(h.shape[1]) * PIX)
+    v0 = views[0]
+    return dict(img=v0["img"], cands=cands, objs=objs, note=note, altitude=altitude, f_khz=f_khz, sas=sas,
+                looks=looks, n_views=len(views), views=views, x=v0["x"], y=v0["y"])

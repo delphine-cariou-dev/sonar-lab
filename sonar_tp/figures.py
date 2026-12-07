@@ -1492,3 +1492,21 @@ def mines_geometry_figure(altitude, height=260):
     fig.update_layout(showlegend=False, title=dict(text="Pourquoi l'ombre donne la hauteur : h = H · L / (y + L)",
                                                    x=0.01, font=dict(size=12)))
     return fig
+
+
+def mines_view_figure(view, height=380):
+    """Image traitée d'une passe supplémentaire, dans son propre repère, avec ses détections propres."""
+    img = view["img"]["proc_db"][::2, ::2]
+    fig = go.Figure(go.Heatmap(x=view["y"][::2], y=view["x"][::2], z=img, colorscale=SONAR_COPPER, zmin=-15, zmax=15,
+                               showscale=False,
+                               hovertemplate="distance %{x:.1f} m · route %{y:.1f} m · %{z:.0f} dB<extra></extra>"))
+    for c in view["cands"]:
+        col = MINE_COLORS[c["label"]]
+        fig.add_trace(go.Scatter(x=[c["y"]], y=[c["x"]], mode="markers", showlegend=False,
+                                 marker=dict(symbol="square-open", size=14, color=col, line=dict(width=2)),
+                                 hovertemplate=f"{c['label']} · hauteur {c['height']:.2f} m<extra></extra>"))
+    fig.update_xaxes(title="distance au sol (m) →", range=[view["y"][0], view["y"][-1]])
+    fig.update_yaxes(title="le long de la route (m)", range=[view["x"][0], view["x"][-1]], scaleanchor="x", scaleratio=1)
+    _style(fig, height=height, margin=dict(l=55, r=10, t=36, b=45))
+    fig.update_layout(title=dict(text=view["name"], x=0.01, font=dict(size=12)), plot_bgcolor="#000000")
+    return fig
