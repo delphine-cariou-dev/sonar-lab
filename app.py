@@ -37,7 +37,7 @@ from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patc
                               ship_view_figure, side_view_figure)
 from ml.infer2 import analyse as analyse2, sas_for_ping
 from ml.objects import CLASSES as IA_CLASSES, SUB as IA_SUB
-from sonar_tp.audio import make_audio
+from sonar_tp.audio import make_audio, make_survey_audio
 from sonar_tp.simulation import PingParams, run_ping, sonar_position
 from sonar_tp.physics import sound_speed_mackenzie
 from sonar_tp.ship import FRIGATE, aspect_angle, offset, range_bearing
@@ -279,8 +279,12 @@ MCM_LAYOUT = html.Div(id="mcm-layout", className="layout", style={"display": "no
                 {"label": "Règles", "value": "rules"}, {"label": "CNN", "value": "cnn"}]),
             dcc.Checklist(id="mcm-truth", value=["on"], className="checks", options=[
                 {"label": "Afficher la vérité (croix)", "value": "on"}]),
+            dcc.Checklist(id="mcm-sound", value=["on"], className="checks", options=[
+                {"label": "🔊 Son du levé (pings de la passe 1)", "value": "on"}]),
             html.Button("▶  LANCER LE LEVÉ", id="mcm-btn", className="ping-btn"),
             html.Div(id="mcm-msg", className="hint"),
+            html.Div(id="mcm-audio", className="audio"),
+            html.Div(id="mcm-audio-status", className="msg"),
         ]),
     ]),
     html.Main(className="main", children=[
@@ -1104,6 +1108,30 @@ app.clientside_callback(
 )
 
 
+app.clientside_callback(
+    """
+    function(children) {
+        return new Promise(function(resolve) {
+            setTimeout(function() {
+                var a = document.querySelector('#mcm-audio audio');
+                if (!a) { resolve(''); return; }
+                a.volume = 1.0;
+                var p = a.play();
+                if (p && p.then) {
+                    p.then(function() { resolve(''); }).catch(function(e) {
+                        resolve('🔇 Lecture automatique bloquée : cliquez sur ▶ dans le lecteur ci-dessus.');
+                    });
+                } else { resolve(''); }
+            }, 150);
+        });
+    }
+    """,
+    Output("mcm-audio-status", "children"),
+    Input("mcm-audio", "children"),
+    prevent_initial_call=True,
+)
+
+
 @app.callback(
     Output("ref", "data"), Output("ref-msg", "children"),
     Input("ref-btn", "n_clicks"), Input("ref-clear", "n_clicks"), State("ping", "data"),
@@ -1254,15 +1282,18 @@ def mines_classifier():
 
 @app.callback(
     Output("mcm-body", "children"), Output("mcm-msg", "children"), Output("mcm-btn", "children"),
+    Output("mcm-audio", "children"),
     Input("mcm-btn", "n_clicks"), Input("mcm-truth", "value"),
     State("mcm-seabed", "value"), State("mcm-mines", "value"), State("mcm-rocks", "value"),
     State("mcm-alt", "value"), State("mcm-freq", "value"), State("mcm-sas", "value"),
     State("mcm-looks", "value"), State("mcm-views", "value"), State("mcm-clf", "value"),
+    State("mcm-sound", "value"),
     prevent_initial_call=True,
 )
-def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf_mode="rules"):
-    from dash import ctx
-    if ctx.triggered_id == "mcm-btn" or "sv" not in MCM:
+def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf_mode="rules", sound=None):
+    from dash import ctx, no_update
+    new_survey = ctx.triggered_id == "mcm-btn" or "sv" not in MCM
+    if new_survey:
         MCM["sv"] = mines_survey(seabed, int(n_mines or 0), int(n_rocks or 0), float(alt or 15), float(freq or 100),
                                  30.0, sas == "sas", seed=int(n or 0), looks=int(looks or 1),
                                  n_views=int(views or 1),
@@ -1345,8 +1376,24 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
         ]),
         eq_box("mines", "absorption"),
     ])
+    audio = no_update
+    if new_survey:
+        audio = None
+        if sound and "on" in sound:
+            uri, ai = make_survey_audio(sv)
+            v0 = [c for c in sv["views"][0]["cands"]] if sv.get("views") else sv["cands"]
+            ts = sorted({round(ai["t_of_x"](c["x"]), 1) for c in v0 if ai["t_of_x"](c["x"]) < ai["duration"]})
+            audio = html.Div([
+                html.Audio(src=uri, autoPlay=True, controls=True, className="audio-player"),
+                html.Div(f"{ai['duration']:.1f} s · {ai['n_ping']} pings, un tous les {ai['step']:g} m, toutes les "
+                         f"{ai['pri'] * 1000:.0f} ms · ralenti ×{ai['slow']:g} (vraie cadence PRI = 2·R/c ≈ "
+                         f"{(ai['pri'] - 0.02) / ai['slow'] * 1000:.0f} ms) · {sv['f_khz']:.0f} kHz transposés à "
+                         f"{ai['f_audio'] / 1000:g} kHz. Écoutez le souffle du fond : un reflet d'objet fait un clic, "
+                         f"son ombre un trou." + (" Objets détectés en passe 1 vers " +
+                                                  ", ".join(f"{t:g}" for t in ts) + " s." if ts else ""),
+                         className="hint")])
     return body, (f"{len(sv['cands'])} objet(s) détecté(s) · {found}/{n_m} mines trouvées · {nv} passe(s), "
-                  f"{sv['looks']} ping(s). Après un changement de réglage, relancez le levé."), "▶  LANCER LE LEVÉ"
+                  f"{sv['looks']} ping(s). Après un changement de réglage, relancez le levé."), "▶  LANCER LE LEVÉ", audio
 
 
 app.clientside_callback(
