@@ -267,9 +267,40 @@ def associate(c, objs, tol=2.0):
     return None
 
 
+# ---------------------------------------------------------------------------
+# 8. Vignettes pour le classifieur appris (CNN)
+# ---------------------------------------------------------------------------
+SNIP_X, SNIP_Y = 64, 96          # 6,4 m le long de la route × 9,6 m en distance, pixels de 10 cm
+N_FEAT = 6
+
+
+def snippet(proc_db, c):
+    """Vignette centrée sur une détection : 2,5 m devant le haut de l'ombre (le reflet) et 7,1 m derrière
+    (l'ombre). Valeurs ramenées à [-1, 1] (±15 dB autour du fond) ; hors image = -1."""
+    nx, ny = proc_db.shape
+    i0 = int(round(c["x"] / PIX)) - SNIP_X // 2
+    j0 = int(round((c["y"] - Y0) / PIX)) - 25
+    out = np.full((SNIP_X, SNIP_Y), -15.0, np.float32)
+    a0, a1 = max(i0, 0), min(i0 + SNIP_X, nx)
+    b0, b1 = max(j0, 0), min(j0 + SNIP_Y, ny)
+    if a1 > a0 and b1 > b0:
+        out[a0 - i0:a1 - i0, b0 - j0:b1 - j0] = proc_db[a0:a1, b0:b1]
+    return np.clip(out, -15, 15) / 15
+
+
+def features(c, altitude):
+    """Mesures de la chaîne classique, données aussi au CNN (fusion tardive)."""
+    return np.array([c["height"], c["length"] / 3, min(c["irregularity"], 2.0), c["peak"] / 20,
+                     c["y"] / 100, altitude / 20], np.float32)
+
+
 VIEWS = {1: (0,), 2: (0, 2), 4: (0, 1, 2, 3)}
 VIEW_NAMES = {0: "passe 1 · drone à l'ouest, cap nord", 1: "passe 3 · drone au sud, cap est",
               2: "passe 2 · drone à l'est, cap sud", 3: "passe 4 · drone au nord, cap ouest"}
+
+
+def cnn_label(p):
+    return "objet type mine" if p >= 0.5 else ("à vérifier" if p >= 0.25 else "fond / rocher")
 
 
 def _fuse(per_view, objs, tol=1.5):
@@ -295,6 +326,10 @@ def _fuse(per_view, objs, tol=1.5):
                  irregularity=float(np.median([m["irregularity"] for m in ms])), peak=float(max(m["peak"] for m in ms)),
                  area=float(max(m["area"] for m in ms)))
         f["label"], f["reasons"] = classify(f)
+        if all("p" in m for m in ms):                              # fusion des décisions du CNN : moyenne
+            f["p"] = float(np.mean([m["p"] for m in ms]))
+            f["label_rules"] = f["label"]
+            f["label"] = cnn_label(f["p"])
         t = associate(f, objs)
         f["truth"] = KINDS[t["kind"]] if t else "fond"
         if t is not None:
@@ -305,7 +340,7 @@ def _fuse(per_view, objs, tol=1.5):
 
 
 def survey(seabed="rides", n_mines=3, n_rocks=4, altitude=15.0, f_khz=100.0, bandwidth_khz=30.0, sas=True,
-           seed=0, looks=1, n_views=1):
+           seed=0, looks=1, n_views=1, clf=None):
     """Un levé complet : fond + objets -> une image par passe -> détections par passe -> fusion -> vérité.
     Plusieurs vues (*multi-aspect*) : le même carré de fond est imagé depuis 2 côtés opposés (2 vues) ou depuis
     les 4 points cardinaux (4 vues) ; pour les passes est-ouest la bande imagée ne fait que 60 m de large."""
@@ -324,6 +359,11 @@ def survey(seabed="rides", n_mines=3, n_rocks=4, altitude=15.0, f_khz=100.0, ban
             i = int(np.clip(round(c["x"] / PIX), 0, Ik.shape[0] - 1)); j = int(np.clip(round((c["y"] - Y0) / PIX), 0, Ik.shape[1] - 1))
             c["wx"], c["wy"] = float(Ik[i, j] * PIX), float(Y0 + Jk[i, j] * PIX)
             c["label"], c["reasons"] = classify(c)
+        if clf is not None and cands:                              # CNN : probabilité « mine » par passe
+            p = clf(np.stack([snippet(img["proc_db"], c) for c in cands]),
+                    np.stack([features(c, altitude) for c in cands]))
+            for c, pk in zip(cands, p):
+                c["p"] = float(pk)
         nx, ny = Ik.shape
         views.append(dict(k=k, name=VIEW_NAMES[k], img=img, cands=cands,
                           x=np.arange(nx) * PIX, y=Y0 + np.arange(ny) * PIX))

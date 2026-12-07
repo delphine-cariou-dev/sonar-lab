@@ -274,6 +274,9 @@ MCM_LAYOUT = html.Div(id="mcm-layout", className="layout", style={"display": "no
             html.Label("Antenne", className="field-label"),
             dcc.RadioItems(id="mcm-sas", value="sas", className="radio-seg amber-seg", options=[
                 {"label": "SAS", "value": "sas"}, {"label": "Latéral classique", "value": "lat"}]),
+            html.Label("Classification", className="field-label"),
+            dcc.RadioItems(id="mcm-clf", value="rules", className="radio-seg amber-seg", options=[
+                {"label": "Règles", "value": "rules"}, {"label": "CNN", "value": "cnn"}]),
             dcc.Checklist(id="mcm-truth", value=["on"], className="checks", options=[
                 {"label": "Afficher la vérité (croix)", "value": "on"}]),
             html.Button("▶  LANCER LE LEVÉ", id="mcm-btn", className="ping-btn"),
@@ -1018,7 +1021,10 @@ def compare_body(ref, cur, sub):
                     html.Td(f"{y - x:+.1f}" if np.isfinite(x) and np.isfinite(y) else "—")]) for a, x, y in rows]
     same = (abs(ref["geo"]["dist"] - cur["geo"]["dist"]) < 1 and
             abs(ref["stamp"]["sub"]["depth"] - cur["stamp"]["sub"]["depth"]) < 0.1)
-    warn = [] if same else [html.Div("⚠ La géométrie (distance ou immersion) diffère entre les deux pings : "
+    warn = []
+    if MCM.get("cnn_missing"):
+        warn.append("⚠ CNN pas encore entraîné (data/mines/runs/cnn/best.pth absent) : classification par règles. "
+                    "Lancer ml/mines_generate.py puis ml/mines_cnn.py.") if same else [html.Div("⚠ La géométrie (distance ou immersion) diffère entre les deux pings : "
                                      "l'écart ne vient pas seulement de l'environnement.", className="warn-line")]
     return html.Div(children=[
         dcc.Graph(figure=compare_figure(ref, cur, lab_r, lab_c, sub["depth"]), config={"displaylogo": False}),
@@ -1233,6 +1239,17 @@ def litto_hint(seabed):
 
 
 MCM = {}
+MINES_CKPT = Path(__file__).resolve().parent / "data" / "mines" / "runs" / "cnn" / "best.pth"
+
+
+def mines_classifier():
+    """CNN de chasse aux mines (ml/mines_cnn.py), chargé une fois s'il a été entraîné."""
+    if "clf" not in MCM:
+        MCM["clf"] = None
+        if MINES_CKPT.exists():
+            from ml.mines_cnn import load_classifier
+            MCM["clf"] = load_classifier(MINES_CKPT)
+    return MCM["clf"]
 
 
 @app.callback(
@@ -1240,30 +1257,38 @@ MCM = {}
     Input("mcm-btn", "n_clicks"), Input("mcm-truth", "value"),
     State("mcm-seabed", "value"), State("mcm-mines", "value"), State("mcm-rocks", "value"),
     State("mcm-alt", "value"), State("mcm-freq", "value"), State("mcm-sas", "value"),
-    State("mcm-looks", "value"), State("mcm-views", "value"),
+    State("mcm-looks", "value"), State("mcm-views", "value"), State("mcm-clf", "value"),
     prevent_initial_call=True,
 )
-def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views):
+def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf_mode="rules"):
     from dash import ctx
     if ctx.triggered_id == "mcm-btn" or "sv" not in MCM:
         MCM["sv"] = mines_survey(seabed, int(n_mines or 0), int(n_rocks or 0), float(alt or 15), float(freq or 100),
                                  30.0, sas == "sas", seed=int(n or 0), looks=int(looks or 1),
-                                 n_views=int(views or 1))
+                                 n_views=int(views or 1),
+                                 clf=mines_classifier() if clf_mode == "cnn" else None)
+        MCM["cnn_missing"] = clf_mode == "cnn" and mines_classifier() is None
     sv = MCM["sv"]
     inf = sv["img"]["info"]
     found = sum(o.get("found", False) for o in sv["objs"] if o["kind"] != "rock")
     n_m = sum(o["kind"] != "rock" for o in sv["objs"])
     nv = sv["n_views"]
+    cnn = any("p" in c for c in sv["cands"])
     rows = [html.Tr([html.Th(h) for h in ("#", "distance", "vues", "hauteur (ombre)", "étendue", "reflet",
+                                          *(("p(mine) CNN", "règles") if cnn else ()),
                                           "décision", "critères", "vérité")])]
     for k, c in enumerate(sv["cands"], 1):
         rows.append(html.Tr([html.Td(str(k)), html.Td(f"{c['y']:.0f} m"), html.Td(f"{c.get('n_views', 1)}/{nv}"),
                              html.Td(f"{c['height']:.2f} m"),
+                             *((html.Td(f"{c['p']:.2f}"), html.Td(c["label_rules"])) if cnn else ()),
                              html.Td(f"{c['length']:.1f} m"), html.Td(f"{c['peak']:+.0f} dB"),
                              html.Td(html.B(c["label"]), style={"color": MINE_COLORS[c["label"]]}),
                              html.Td(" · ".join(c["reasons"])), html.Td(c["truth"])]))
     lat = "SAS" if sv["sas"] else "sonar latéral classique"
     warn = []
+    if MCM.get("cnn_missing"):
+        warn.append("⚠ CNN pas encore entraîné (data/mines/runs/cnn/best.pth absent) : classification par règles. "
+                    "Lancer ml/mines_generate.py puis ml/mines_cnn.py.")
     if sv["altitude"] > 0.15 * sv["y"][-1]:
         warn.append(f"⚠ Drone haut ({sv['altitude']:.0f} m pour {sv['y'][-1]:.0f} m de portée) : les ombres sont "
                     f"courtes (L = h·y/(H−h) ≈ {0.55 * 50 / (sv['altitude'] - 0.55):.1f} m pour une mine à 50 m). "
@@ -1304,7 +1329,8 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views):
             "gris = fond ou rocher) ; croix : vérité (cyan = mine, blanc = rocher)."]),
         html.Div(className="row", children=[
             html.Div(className="grow", children=[html.Div(className="pad", children=[
-                html.B(f"③ Détection par l'ombre puis classification par règles · {found}/{n_m} mines détectées"),
+                html.B(f"③ Détection par l'ombre puis classification {'par CNN (moyenne des passes)' if cnn else 'par règles'}"
+                       f" · {found}/{n_m} mines détectées"),
                 html.Table(className="table", children=rows) if sv["cands"] else
                 html.Div("Aucune ombre d'objet détectée.", className="hint")])]),
             html.Div(className="side", children=[dcc.Graph(figure=mines_geometry_figure(sv["altitude"]),
