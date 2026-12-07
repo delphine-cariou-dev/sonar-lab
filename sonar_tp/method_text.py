@@ -286,7 +286,7 @@ TIPS = {
     "mcm_cnn": "CNN = Convolutional Neural Network (réseau de neurones convolutif).\n"
                "Il regarde la vignette reflet + ombre de chaque détection et donne p(mine).\n"
                "Entraîné sur des levés simulés (ml/mines_generate.py puis ml/mines_cnn.py).",
-    "mcm_truth": "Croix = position réelle des objets (cyan : mine, blanc : rocher),\n"
+    "mcm_truth": "Croix = position réelle des objets (cyan : mine cylindrique, rose : tronconique, blanc : rocher),\n"
                  "pour vérifier les détections. Un vrai opérateur ne l'a pas.",
     "mcm_sound": "Les pings de la passe 1, un par mètre. Chaque ping : tic d'émission, silence de l'eau,\n"
                  "puis le fond qui arrive à t = 2r/c. Reflet d'objet = clic ; ombre = trou.\n"

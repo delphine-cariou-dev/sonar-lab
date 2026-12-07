@@ -1457,7 +1457,7 @@ def mines_image_figure(sv, processed=True, show_truth=True, height=600, neutral=
             for o in sv["objs"]:
                 fig.add_trace(go.Scatter(x=[o["y"]], y=[o["x"]], mode="markers", showlegend=False,
                                          marker=dict(symbol="cross-thin-open", size=11,
-                                                     color="#22d3ee" if o["kind"] != "rock" else "white",
+                                                     color={"cyl": "#22d3ee", "cone": "#f472b6"}.get(o["kind"], "white"),
                                                      line=dict(width=2)),
                                          hovertemplate=f"vérité : {KINDS[o['kind']]} · {o['height']:.2f} m<extra></extra>"))
     fig.update_xaxes(title="distance au sol depuis la trace du drone (m) →", range=[sv["y"][0], sv["y"][-1]], constrain="domain")
@@ -1522,12 +1522,17 @@ def mines_scene_figure(sv, height=520):
                                zmin=float(np.percentile(z, 1)), zmax=float(np.percentile(z, 99.5)),
                                colorbar=dict(title=dict(text="relief (m)", side="right"), thickness=10, len=0.7),
                                hovertemplate="distance %{x:.1f} m · route %{y:.1f} m · %{z:.2f} m<extra></extra>"))
-    for kind, sym, col in (("cyl", "diamond", "#22d3ee"), ("cone", "diamond", "#22d3ee"), ("rock", "circle", "#f8fafc")):
+    # cylindre : barre orientée comme son axe ; tronconique : triangle ; rocher : rond
+    marks = {"cyl": lambda os_: dict(symbol="line-ns", size=18, line=dict(width=7, color="#22d3ee"),
+                                     angle=[float(np.degrees(o["angle"])) for o in os_]),
+             "cone": lambda os_: dict(symbol="triangle-up", size=14, color="#f472b6",
+                                      line=dict(width=1, color="#0b1426")),
+             "rock": lambda os_: dict(symbol="circle", size=11, color="#f8fafc", line=dict(width=1, color="#0b1426"))}
+    for kind in ("cyl", "cone", "rock"):
         os_ = [o for o in sv["objs"] if o["kind"] == kind]
         if os_:
             fig.add_trace(go.Scatter(x=[o["y"] for o in os_], y=[o["x"] for o in os_], mode="markers",
-                                     name=KINDS[kind], marker=dict(symbol=sym, size=11, color=col,
-                                                                   line=dict(width=1, color="#0b1426")),
+                                     name=KINDS[kind], marker=marks[kind](os_),
                                      customdata=[o["height"] for o in os_],
                                      hovertemplate=KINDS[kind] + " · %{customdata:.2f} m de haut<extra></extra>"))
     for i, v in enumerate(sv.get("views", [])):

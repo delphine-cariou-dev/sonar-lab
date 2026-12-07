@@ -1343,8 +1343,9 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
         *[html.Div(w, className="hint pad", style={"color": "#fbbf24"}) for w in warn],
 
         step("①", "Le décor : je pose les objets sur le fond",
-             f"{SEABEDS[seabed]}" + (f" ({sv['note']})" if sv["note"] else "") + f", {n_m} mine(s) (losanges cyan) "
-             f"et {len(sv['objs']) - n_m} rocher(s) (ronds blancs). Le drone vole à {sv['altitude']:.0f} m du fond "
+             f"{SEABEDS[seabed]}" + (f" ({sv['note']})" if sv["note"] else "") + f", {n_m} mine(s) (barres cyan : mines cylindriques "
+             f"couchées, orientées comme leur axe ; triangles roses : mines tronconiques) et "
+             f"{len(sv['objs']) - n_m} rocher(s) (ronds blancs). Le drone vole à {sv['altitude']:.0f} m du fond "
              f"le long de {nv} route(s) (flèches) et image le côté droit de sa route."),
         g(mines_scene_figure(sv)),
 
