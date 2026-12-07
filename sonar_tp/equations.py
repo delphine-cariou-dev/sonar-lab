@@ -196,30 +196,91 @@ $$
 
 Décision « sous-marin » si P(sous-marin) dépasse le seuil réglé pour Pfa = 5 % sur le jeu de test.
 """,
-    "mines": r"""
-**Chasse aux mines** · drone à l'altitude H, sonar latéral ou SAS à 100-300 kHz
+    "mines_echo": r"""
+**Niveau reçu du fond : équation du sonar (réverbération)** · par pixel de 10 cm × 10 cm
 
 $$
-\sigma = \mu\cos^2 i\ \ \text{(loi de Lambert)},\qquad
-h = H\,\frac{L_{\text{ombre}}}{y + L_{\text{ombre}}}\ \ \text{(hauteur par l'ombre)}
+EL = SL - 2\,TL + 10\log_{10}\sigma + 10\log_{10}A,\qquad TL = 20\log_{10} r + \alpha\,r
 $$
 
-$$
-TL = 40\log_{10} r + 2\,\alpha\,r,\qquad
-\delta x_{\text{latéral}} = \frac{r\,\lambda}{D}\ \ \text{contre}\ \ \delta x_{\text{SAS}} = \frac{D}{2}
-$$
-
-i : angle entre le rayon et la normale du fond (les faces tournées vers le sonar brillent). Image traitée :
-on rajoute TL (correction TVG, *time-varying gain*) puis on divise par le niveau médian du fond.
-À 100 kHz, α ≈ 35 dB/km : c'est ce qui limite la portée à quelques centaines de mètres.
+**Rétrodiffusion : loi de Lambert** · i = angle entre le rayon et la normale du fond
 
 $$
-\frac{\sigma_I}{\langle I\rangle} = \frac{1}{\sqrt{N}}\ \ \text{(moyennage de N pings, multi-vues incohérent)}
+\sigma = \mu\cos^2 i \quad(+\ \text{reflet spéculaire } \propto \cos^{20} i \text{ pour une mine métallique})
 $$
 
-Le chatoiement (*speckle*) a un écart-type égal à sa moyenne ; moyenner N pings décorrélés le divise par √N.
-Plusieurs vues (*multi-aspect*) : chaque passe sous un autre angle donne une nouvelle ombre ; on fusionne les
-mesures (hauteur médiane, étendue minimale, reflet maximal) avant de classer.
+SL = 210 dB (niveau émis), A = aire du pixel, μ = rétrodiffusion du fond (sable, roche…), α : absorption
+(Francois-Garrison, ci-dessous). Puis chatoiement (*speckle*) : intensité × loi exponentielle, et bruit.
+""",
+    "mines_res": r"""
+**Résolution** · D longueur de l'antenne, λ = c/f, B bande du signal
+
+$$
+\delta r = \frac{c}{2B}\ \ \text{(en distance)},\qquad
+\delta x_{\text{latéral}} = \frac{r\,\lambda}{D}\ \ \text{contre}\ \ \delta x_{\text{SAS}} = \frac{D}{2}\ \ \text{(le long de la route)}
+$$
+
+**SAS** (*Synthetic Aperture Sonar*, sonar à synthèse d'ouverture) : on additionne de façon cohérente les
+pings successifs pour simuler une antenne de plusieurs mètres ; la résolution ne dépend plus de la distance.
+**Latéral classique** (*side-scan sonar*) : un seul ping par ligne ; le faisceau s'élargit avec la distance.
+""",
+    "mines_tvg": r"""
+**Traitement : TVG puis normalisation par le fond**
+
+$$
+I_{\text{traité}}(x, r) = \underbrace{I_{\text{brut}} + 40\log_{10} r + 2\,\alpha\,r}_{\text{TVG (time-varying gain)}}
+\;-\;\text{médiane}_{\text{voisinage}}(\cdot)
+$$
+
+On rend le gain perdu en propagation, puis on soustrait le niveau médian local du fond : 0 dB = fond
+moyen, reflet > 0, ombre ≪ 0.
+
+**Moyennage de N pings** (*multi-look*) : $\sigma_I/\langle I\rangle = 1/\sqrt{N}$ (le chatoiement diminue).
+""",
+    "mines_shadow": r"""
+**Ombre portée : test de visibilité, puis hauteur de l'objet** · H altitude du drone, y distance au sol
+
+$$
+\text{point en ombre si}\ \ \frac{h(y) - H}{y} < \max_{y' < y}\frac{h(y') - H}{y'},\qquad
+h_{\text{objet}} = H\,\frac{L_{\text{ombre}}}{y + L_{\text{ombre}}}
+$$
+
+Détection : pixels < −8 dB (sous le fond) regroupés en composantes connexes ; L = longueur médiane de
+l'ombre en distance.
+""",
+    "mines_rules": r"""
+**Règles d'expert** (référence) : une mine est déclarée si les 4 critères sont vrais ; 3 sur 4 = « à vérifier »
+
+$$
+0{,}35 \le h \le 0{,}65\ \text{m},\quad \text{étendue} \le 2{,}6\ \text{m},\quad
+\text{irrégularité} = \frac{\overline{|\Delta^2 L|}}{\overline{L}} \le 0{,}30,\quad \text{reflet} \ge 6\ \text{dB}
+$$
+
+**Plusieurs vues** : on regroupe les détections des passes par position, puis hauteur = médiane,
+étendue = minimum, reflet = maximum (fusion des caractéristiques).
+""",
+    "mines_cnn": r"""
+**CNN** (*Convolutional Neural Network*, réseau de neurones convolutif) · vignette 64 × 96 (reflet + ombre)
+et les 6 mesures ci-dessus
+
+$$
+p(\text{mine}) = \sigma(z) = \frac{1}{1 + e^{-z}},\qquad
+\mathcal{L} = -\big[w\,y\log p + (1 - y)\log(1 - p)\big]
+$$
+
+z : sortie du réseau ; w = poids des mines (rares) dans l'entropie croisée binaire. Plusieurs vues : on
+moyenne p sur les passes. p ≥ 0,5 : type mine ; 0,25 à 0,5 : à vérifier.
+Évaluation : AUC (aire sous la courbe COR) et taux de détection à nombre de fausses alarmes égal aux règles.
+""",
+    "mines_audio": r"""
+**Son d'un ping** · le fond à la distance oblique r répond à l'instant
+
+$$
+t = \frac{2r}{c},\qquad r = \sqrt{y^2 + H^2},\qquad \text{PRI} = \frac{2\,r_{\max}}{c}
+$$
+
+PRI : période de répétition (*pulse repetition interval*) ; un ping ne peut partir qu'après le retour du
+précédent. Transposition : 100-400 kHz → 1,5 kHz ; ralenti ×3.
 """,
     "audio": r"""
 **Son** · le signal reçu est ramené vers une fréquence audible (transposition), son enveloppe est compressée

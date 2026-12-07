@@ -244,8 +244,8 @@ app = Dash(__name__, title="Ping & Seek · cache-cache sous la thermocline", upd
 # ---------------------------------------------------------------------------
 # Mode « Chasse aux mines » : drone + sonar latéral / SAS, fond, mines, rochers
 # ---------------------------------------------------------------------------
-def _num(id_, label, value, mn, mx, step, tip_text=None):
-    return html.Div([html.Label(label, className="field-label"),
+def _num(id_, label, value, mn, mx, step, tip_key=None):
+    return html.Div([html.Label([label, tip(tip_key)] if tip_key else label, className="field-label"),
                      dcc.Input(id=id_, type="number", value=value, min=mn, max=mx, step=step, className="num",
                                debounce=True)])
 
@@ -255,32 +255,34 @@ MCM_LAYOUT = html.Div(id="mcm-layout", className="layout", style={"display": "no
         card("Le levé", [
             html.Div("Un drone sous-marin suit une ligne droite à quelques mètres du fond et image sur son côté "
                      "(tribord) une bande de 100 m.", className="hint"),
-            html.Label("Fond", className="field-label"),
+            html.Label(["Fond", tip("mcm_seabed")], className="field-label"),
             dcc.RadioItems(id="mcm-seabed", value="rides", className="radio-list", options=[
                 {"label": v, "value": k} for k, v in SEABEDS.items()]),
             html.Div(id="mcm-litto-hint", className="hint"),
             html.Div(className="grid2", children=[
-                _num("mcm-mines", "Mines", 3, 0, 8, 1), _num("mcm-rocks", "Rochers (leurres)", 4, 0, 12, 1)]),
+                _num("mcm-mines", "Mines", 3, 0, 8, 1, "mcm_mines"), _num("mcm-rocks", "Rochers (leurres)", 4, 0, 12, 1, "mcm_rocks")]),
             html.Div(className="grid2", children=[
-                _num("mcm-alt", "Altitude du drone (m)", 15, 3, 40, 1),
-                _num("mcm-freq", "Fréquence (kHz)", 100, 50, 400, 10)]),
+                _num("mcm-alt", "Altitude du drone (m)", 15, 3, 40, 1, "mcm_alt"),
+                _num("mcm-freq", "Fréquence (kHz)", 100, 50, 400, 10, "mcm_freq")]),
             html.Div(className="grid2", children=[
-                html.Div(children=[html.Label("Pings moyennés", className="field-label"),
+                html.Div(children=[html.Label(["Pings moyennés", tip("mcm_looks")], className="field-label"),
                                    dcc.RadioItems(id="mcm-looks", value=1, className="radio-seg amber-seg",
                                                   options=[{"label": str(v), "value": v} for v in (1, 4, 16)])]),
-                html.Div(children=[html.Label("Vues (passes)", className="field-label"),
+                html.Div(children=[html.Label(["Vues (passes)", tip("mcm_views")], className="field-label"),
                                    dcc.RadioItems(id="mcm-views", value=1, className="radio-seg amber-seg",
                                                   options=[{"label": str(v), "value": v} for v in (1, 2, 4)])])]),
             html.Label("Antenne", className="field-label"),
             dcc.RadioItems(id="mcm-sas", value="sas", className="radio-seg amber-seg", options=[
-                {"label": "SAS", "value": "sas"}, {"label": "Latéral classique", "value": "lat"}]),
+                {"label": html.Span(["SAS", tip("mcm_sas")]), "value": "sas"},
+                {"label": html.Span(["Latéral classique", tip("mcm_lat")]), "value": "lat"}]),
             html.Label("Classification", className="field-label"),
             dcc.RadioItems(id="mcm-clf", value="rules", className="radio-seg amber-seg", options=[
-                {"label": "Règles", "value": "rules"}, {"label": "CNN", "value": "cnn"}]),
+                {"label": html.Span(["Règles", tip("mcm_rules")]), "value": "rules"},
+                {"label": html.Span(["CNN", tip("mcm_cnn")]), "value": "cnn"}]),
             dcc.Checklist(id="mcm-truth", value=["on"], className="checks", options=[
-                {"label": "Afficher la vérité (croix)", "value": "on"}]),
+                {"label": html.Span(["Afficher la vérité (croix)", tip("mcm_truth")]), "value": "on"}]),
             dcc.Checklist(id="mcm-sound", value=["on"], className="checks", options=[
-                {"label": "🔊 Son du levé (pings de la passe 1)", "value": "on"}]),
+                {"label": html.Span(["🔊 Son du levé (pings de la passe 1)", tip("mcm_sound")]), "value": "on"}]),
             html.Button("▶  LANCER LE LEVÉ", id="mcm-btn", className="ping-btn"),
             html.Div(id="mcm-msg", className="hint"),
             html.Div(id="mcm-audio", className="audio"),
@@ -1339,8 +1341,10 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
         ]),
         *[html.Div(w, className="hint pad", style={"color": "#fbbf24"}) for w in warn],
         dcc.Graph(figure=mines_image_figure(sv, processed=False), config={"displaylogo": False}),
+        eq_box("mines_echo", "absorption", "mines_res"),
         dcc.Graph(figure=mines_image_figure(sv, processed=True, show_truth=bool(truth)),
                   config={"displaylogo": False}),
+        eq_box("mines_tvg"),
         *([html.Div(className="hint pad", children=[
             html.B(f"Passes supplémentaires ({nv - 1}). "),
             "Même carré de fond, imagé depuis un autre côté : chaque image est dans le repère de sa passe (drone "
@@ -1363,9 +1367,11 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
                 html.B(f"③ Détection par l'ombre puis classification {'par CNN (moyenne des passes)' if cnn else 'par règles'}"
                        f" · {found}/{n_m} mines détectées"),
                 html.Table(className="table", children=rows) if sv["cands"] else
-                html.Div("Aucune ombre d'objet détectée.", className="hint")])]),
+                html.Div("Aucune ombre d'objet détectée.", className="hint"),
+                eq_box("mines_rules", *(("mines_cnn",) if cnn else ()))])]),
             html.Div(className="side", children=[dcc.Graph(figure=mines_geometry_figure(sv["altitude"]),
                                                            config={"displaylogo": False}),
+                                                 eq_box("mines_shadow"),
                                                  html.Div(className="hint pad", children=[
                 "Les règles (hauteur 0,35-0,65 m, étendue ≤ 2,6 m, ombre régulière, reflet net) servent de "
                 "référence. Mines détectées sur 10 levés (30 mines), 1 → 4 passes : sable SAS 30 → 30, latéral "
@@ -1374,7 +1380,6 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
                 "fausses « type mine » explosent avec 4 passes (le fond a des centaines de blocs) : les règles "
                 "ne suffisent plus, il faut un classifieur appris ou la détection de changement."])]),
         ]),
-        eq_box("mines", "absorption"),
     ])
     audio = no_update
     if new_survey:
@@ -1391,7 +1396,8 @@ def do_mcm(n, truth, seabed, n_mines, n_rocks, alt, freq, sas, looks, views, clf
                          f"{ai['f_audio'] / 1000:g} kHz. Écoutez le souffle du fond : un reflet d'objet fait un clic, "
                          f"son ombre un trou." + (" Objets détectés en passe 1 vers " +
                                                   ", ".join(f"{t:g}" for t in ts) + " s." if ts else ""),
-                         className="hint")])
+                         className="hint"),
+                eq_box("mines_audio")])
     return body, (f"{len(sv['cands'])} objet(s) détecté(s) · {found}/{n_m} mines trouvées · {nv} passe(s), "
                   f"{sv['looks']} ping(s). Après un changement de réglage, relancez le levé."), "▶  LANCER LE LEVÉ", audio
 
