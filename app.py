@@ -266,10 +266,10 @@ MCM_LAYOUT = html.Div(id="mcm-layout", className="layout", style={"display": "no
                 _num("mcm-freq", "Fréquence (kHz)", 100, 50, 400, 10, "mcm_freq")]),
             html.Div(className="grid2", children=[
                 html.Div(children=[html.Label(["Pings moyennés", tip("mcm_looks")], className="field-label"),
-                                   dcc.RadioItems(id="mcm-looks", value=1, className="radio-seg amber-seg",
+                                   dcc.RadioItems(id="mcm-looks", value=1, className="radio-seg amber-seg seg3",
                                                   options=[{"label": str(v), "value": v} for v in (1, 4, 16)])]),
                 html.Div(children=[html.Label(["Vues (passes)", tip("mcm_views")], className="field-label"),
-                                   dcc.RadioItems(id="mcm-views", value=1, className="radio-seg amber-seg",
+                                   dcc.RadioItems(id="mcm-views", value=1, className="radio-seg amber-seg seg3",
                                                   options=[{"label": str(v), "value": v} for v in (1, 2, 4)])])]),
             html.Label("Antenne", className="field-label"),
             dcc.RadioItems(id="mcm-sas", value="sas", className="radio-seg amber-seg", options=[

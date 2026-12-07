@@ -310,3 +310,12 @@ input[type="radio"] { accent-color: var(--cyan); }
 /* Bascule de mode (lutte anti-sous-marine / chasse aux mines) dans l'en-tête */
 .mode-switch { margin-left: auto; margin-right: 16px; }
 .mode-switch label { padding: 6px 14px; }
+
+/* Boutons segmentés : pas de overflow:hidden (il coupait les infobulles), coins arrondis sur les bords */
+.radio-seg { overflow: visible; }
+.radio-seg label:first-child { border-radius: 9px 0 0 9px; }
+.radio-seg label:last-child { border-radius: 0 9px 9px 0; }
+.radio-seg.seg3 { grid-template-columns: repeat(3, 1fr); }
+.radio-seg.seg3 label { padding: 8px 2px; }
+/* Infobulles de la colonne de gauche : au-dessus de tout, sans sortir de l'écran à gauche */
+.sidebar .tip:hover::after { left: -60px; width: 300px; z-index: 5000; }
