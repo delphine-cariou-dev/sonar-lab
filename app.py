@@ -467,6 +467,9 @@ app.layout = html.Div(className="app", children=[
                 ]),
                 dcc.Checklist(id="sound", value=["on"], className="checks", options=[
                     {"label": html.Span(["🔊 Son du ping (émission + échos)", tip("sound")]), "value": "on"}]),
+                html.Button("🎯  Réglages conseillés (poursuite)", id="advice-btn", className="chip",
+                            style={"width": "100%", "marginTop": "10px"}),
+                html.Div(id="advice-msg", className="hint"),
                 html.Button("▶  PING", id="ping-btn", className="ping-btn"),
                 html.Div(id="ping-msg", className="hint"),
                 html.Div(id="ping-audio", className="audio"),
@@ -695,6 +698,79 @@ PRESETS = {
 def apply_preset(kind):
     f0, pulse, tp, bw, sl, bwv = PRESETS[kind]
     return f0, pulse, tp, bw, sl, bwv, ({} if kind == "remorque" else {"display": "none"})
+
+
+def thermocline_base(z, c, zmax=400.0):
+    """Base de la thermocline : dernière profondeur (dans les zmax premiers mètres) où la célérité baisse
+    encore nettement (dc/dz < −0,02 s⁻¹). None si aucune baisse marquée (eau mélangée, typique de l'hiver)."""
+    m = np.isfinite(c) & (z <= zmax)
+    z, c = z[m], c[m]
+    if z.size < 3:
+        return None
+    g = np.gradient(c, z)
+    if g.min() > -0.05:
+        return None
+    return float(z[np.nonzero(g < -0.02)[0][-1]])
+
+
+@app.callback(
+    Output("pulse", "value", allow_duplicate=True), Output("tp", "value", allow_duplicate=True),
+    Output("bw", "value", allow_duplicate=True), Output("tilt", "value"),
+    Output("bwv", "value", allow_duplicate=True), Output("vds-depth", "value"), Output("advice-msg", "children"),
+    Input("advice-btn", "n_clicks"),
+    State("sub", "data"), State("ship", "data"), State("source", "value"), State("sonar-type", "value"),
+    State("vds-depth", "value"),
+    prevent_initial_call=True,
+)
+def advise(n, sub, ship, source, kind, vds_depth):
+    """Réglages conseillés en POURSUITE (position du sous-marin supposée connue), d'après la physique de l'appli."""
+    env = get_env(source)
+    R = geometry(ship, sub)["dist"]
+    z_sub = float(sub["depth"])
+    z, T, S = env.profile_at(sub["lat"], sub["lon"])
+    c = sound_speed_mackenzie(T, S, z)
+    zb = float(env.bathy_at(sub["lat"], sub["lon"]))
+    base = thermocline_base(np.asarray(z, float), np.asarray(c, float))
+    towed = kind == "remorque"
+    lines = []
+    # sonar et profondeur du remorqué
+    new_vds = no_update
+    if base is not None and z_sub > base:
+        where = f"sous la thermocline (base ≈ {base:.0f} m)"
+        if towed:
+            new_vds = int(min(base + 20, max(zb - 20, 10), 500) // 5 * 5)
+            lines.append(f"Remorqué à {new_vds} m : sous la thermocline, comme le sous-marin ({z_sub:.0f} m), "
+                         "pour éviter la zone d'ombre.")
+        else:
+            lines.append(f"⚠ Sous-marin {where} : un sonar de coque risque la zone d'ombre. Passez en "
+                         "« Remorqué » puis recliquez ici pour régler sa profondeur.")
+    elif base is not None:
+        lines.append(f"Sous-marin au-dessus de la thermocline (base ≈ {base:.0f} m) : un sonar proche de la "
+                     "surface convient.")
+        if towed:
+            new_vds = int(max(min(z_sub, base - 10), 10) // 5 * 5)
+    else:
+        lines.append("Pas de thermocline marquée (eau mélangée) : le sonar de coque suffit en général.")
+    z_son = float(new_vds if new_vds is not no_update else (vds_depth or 100)) if towed else FRIGATE.immersion_sonar
+    # impulsion
+    bw = 500 if towed else 1000
+    tp_max = R / 1500.0 - 0.2
+    tp = int(np.clip(0.8 * tp_max, 0.05, 1.0) * 1000 // 50 * 50) if tp_max > 0.06 else 50
+    tilt = int(round(np.degrees(np.arctan2(z_sub - z_son, R))))
+    lines += [
+        f"LFM, bande {bw} Hz : résolution c/2B ≈ {1500 / (2 * bw):.1f} m, bien plus fine que la coque.",
+        f"Durée {tp} ms : le sous-marin est à {R / 1000:.2f} km ; il faut T < R/c − 0,2 s ≈ "
+        f"{max(tp_max, 0) * 1000:.0f} ms pour qu'il ne tombe pas dans la zone aveugle. On prend 80 % (énergie "
+        "maximale sans risque)." if tp_max > 0.06 else
+        f"Durée {tp} ms (minimum) : le sous-marin est très proche ({R:.0f} m), dans la zone aveugle.",
+        f"Site {tilt:+d}° : direction géométrique du sous-marin, arctan(({z_sub:.0f} − {z_son:.0f}) / {R:.0f}).",
+        "Ouverture verticale 12° : assez étroite pour gagner en directivité, assez large pour tolérer la "
+        "courbure des rayons (réfraction).",
+        "Mode poursuite : on suppose la position du sous-marin connue. En veille, on garderait une ouverture "
+        "large (20-30°) et un site proche de 0°.",
+    ]
+    return ("LFM", tp, bw, tilt, 12, new_vds,
+            html.Ul([html.Li(t) for t in lines], style={"paddingLeft": "18px", "margin": "6px 0"}))
 
 
 @app.callback(
