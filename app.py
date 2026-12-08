@@ -30,7 +30,7 @@ from sonar_tp.figures import MINE_COLORS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
                               ia2_screen_figure, mines_geometry_figure, mines_image_figure, sas_depth_figure,
                               sas_map_figure, sas_raw_figure,
-                              map_figure, zoom_figure,
+                              map_figure, zoom_click_latlon, zoom_figure,
                               ping_budget_figure, tl_depth_figure,
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
@@ -575,15 +575,20 @@ app.layout = html.Div(className="app", children=[
     Output("sub", "data"), Output("depth", "value"), Output("heading", "value"), Output("msg", "children"),
     Input("map", "clickData"), Input("depth", "value"), Input("heading", "value"), Input("source", "value"),
     Input("p-surf", "n_clicks"), Input("p-peri", "n_clicks"), Input("p-layer", "n_clicks"),
-    Input("p-bottom", "n_clicks"),
-    State("sub", "data"), State("mode", "value"),
+    Input("p-bottom", "n_clicks"), Input("side", "clickData"),
+    State("sub", "data"), State("mode", "value"), State("ship", "data"), State("scale-tab", "value"),
     prevent_initial_call=True,
 )
-def update_sub(click, depth, heading, source, n1, n2, n3, n4, sub, mode):
+def update_sub(click, depth, heading, source, n1, n2, n3, n4, zclick=None, sub=None, mode="sub", ship=None,
+               scale_tab="zoom"):
     sub = dict(sub)
     env = get_env(source)
     trig = ctx.triggered_id
     msg = ""
+    if trig == "side" and mode == "sub" and scale_tab == "zoom":       # clic dans la vue zoomée
+        ll = zoom_click_latlon(zclick, ship)
+        if ll is not None:
+            click, trig = {"points": [{"y": ll[0], "x": ll[1]}]}, "map"
 
     if trig == "source" and not env.is_sea(sub["lat"], sub["lon"]):
         sub["lat"], sub["lon"] = env.default_point()
@@ -620,15 +625,19 @@ def update_sub(click, depth, heading, source, n1, n2, n3, n4, sub, mode):
 @app.callback(
     Output("ship", "data"), Output("ship-heading", "value"), Output("click-msg", "children"),
     Input("map", "clickData"), Input("ship-heading", "value"), Input("source", "value"),
-    Input("ship-aim", "n_clicks"),
-    State("ship", "data"), State("sub", "data"), State("mode", "value"),
+    Input("ship-aim", "n_clicks"), Input("side", "clickData"),
+    State("ship", "data"), State("sub", "data"), State("mode", "value"), State("scale-tab", "value"),
     prevent_initial_call=True,
 )
-def update_ship(click, heading, source, n_aim, ship, sub, mode):
+def update_ship(click, heading, source, n_aim, zclick=None, ship=None, sub=None, mode="ship", scale_tab="zoom"):
     ship = dict(ship)
     env = get_env(source)
     trig = ctx.triggered_id
     msg = ""
+    if trig == "side" and mode == "ship" and scale_tab == "zoom":      # clic dans la vue zoomée
+        ll = zoom_click_latlon(zclick, ship)
+        if ll is not None:
+            click, trig = {"points": [{"y": ll[0], "x": ll[1]}]}, "map"
     if trig == "source" and not env.is_sea(ship["lat"], ship["lon"]):
         ship = default_ship(env, sub)
     if trig == "map" and click and mode == "ship":

@@ -1289,12 +1289,29 @@ def zoom_figure(env, sub, ship, geo, towed=None):
                        font=dict(size=11, color="#f8fafc"), bgcolor="rgba(2,6,23,0.65)", borderpad=2)
     fig.add_annotation(x=0.01, y=0.99, xref="paper", yref="paper", xanchor="left", yanchor="top", showarrow=False,
                        text=f"↑ N · symboles agrandis ×{L_sub / SUB.longueur:.0f} · pointillés = sillage (le bâtiment avance vers l'avant)", font=dict(size=10, color=C["muted"]))
+    # grille invisible pour les clics : on peut placer le sous-marin ou la frégate depuis cette vue
+    # (un clic sur la bathymétrie renverrait le centre d'une maille de 3 km : trop grossier)
+    gx, gy = np.meshgrid(np.linspace(cx - H, cx + H, 81), np.linspace(cy - H, cy + H, 81))
+    fig.add_trace(go.Scatter(x=gx.ravel(), y=gy.ravel(), mode="markers", customdata=["clic"] * gx.size,
+                             marker=dict(size=8, opacity=0), hoverinfo="none", showlegend=False))
     fig.update_xaxes(range=[cx - H, cx + H], title="Est (km, depuis la frégate)", zeroline=False, showgrid=False)
     fig.update_yaxes(range=[cy - H, cy + H], title="Nord (km)", zeroline=False, showgrid=False,
                      scaleanchor="x", scaleratio=1)
     _style(fig, height=520, margin=dict(l=50, r=10, t=10, b=45))
-    fig.update_layout(showlegend=False, plot_bgcolor=C["water"])
+    fig.update_layout(showlegend=False, plot_bgcolor=C["water"], hovermode="closest", clickmode="event")
     return fig
+
+
+def zoom_click_latlon(click, ship):
+    """Clic dans la vue zoomée (km Est/Nord depuis la frégate) -> (lat, lon), ou None si ce n'est pas la grille."""
+    if not click or not click.get("points"):
+        return None
+    p = click["points"][0]
+    if p.get("customdata") != "clic":
+        return None
+    kx = M_PER_DEG_F * np.cos(np.radians(ship["lat"])) / 1000.0
+    ky = M_PER_DEG_F / 1000.0
+    return ship["lat"] + float(p["y"]) / ky, ship["lon"] + float(p["x"]) / kx
 
 
 def ia2_sas_figure(a):
