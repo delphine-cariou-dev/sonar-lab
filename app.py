@@ -172,6 +172,26 @@ def card(title, children, className=""):
     return html.Div(className=f"card {className}", children=[html.Div(title, className="card-title"), *children])
 
 
+def echo_times_text(arrivals, Tp, max_groups=4):
+    """Instants des échos dans le son. Plusieurs trajets (direct, rebond en surface…) arrivent souvent presque
+    en même temps : on les regroupe quand ils sont plus proches que l'impulsion (indiscernables à l'oreille)."""
+    arr = sorted(arrivals, key=lambda a: a["t"])
+    tol = max(0.02, 0.5 * Tp)
+    groups = []
+    for a in arr:
+        if groups and a["t"] - groups[-1][0]["t"] < tol:
+            groups[-1].append(a)
+        else:
+            groups.append([a])
+    parts = []
+    for g in groups[:max_groups]:
+        t = g[0]["t"] + 0.6
+        parts.append(f"{t:.2f} s" + (f" ({len(g)} trajets quasi simultanés : "
+                                      + ", ".join(sorted({x['retour'] for x in g})) + ")" if len(g) > 1 else ""))
+    more = f", et {len(groups) - max_groups} autre(s)" if len(groups) > max_groups else ""
+    return ("écho à " if len(groups) == 1 else "échos à ") + ", ".join(parts) + more
+
+
 def ia_inputs_box(c, z_true=None):
     """Cadre cyan : exactement ce que reçoit le réseau utilisé par l'appli pour ce candidat (selon ses entrées) :
     vignette PPI, vignette SAS idéalisée (sas_fast, pas la rétroprojection affichée au-dessus), profondeur."""
@@ -706,8 +726,8 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
         src_uri, dur = make_audio(res)
         audio = html.Div([
             html.Audio(src=src_uri, autoPlay=True, controls=True, className="audio-player"),
-            html.Div(f"{dur:.1f} s · émission à {p.f0 / 1000:g} kHz (après 0,6 s de silence), échos à "
-                     + ", ".join(f"{a['t'] + 0.6:.2f} s" for a in sorted(res['arrivals'][:3], key=lambda a: a['t']))
+            html.Div(f"{dur:.1f} s · émission à {p.f0 / 1000:g} kHz (après 0,6 s de silence), "
+                     + echo_times_text(res["arrivals"], p.Tp)
                      if res["arrivals"] else f"{dur:.1f} s · aucun écho", className="hint")])
     return store_ping(res), "", audio, "sas"          # affiche l'image SAS après chaque ping
 
