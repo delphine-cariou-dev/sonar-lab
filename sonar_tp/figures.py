@@ -1249,8 +1249,8 @@ def zoom_figure(env, sub, ship, geo, towed=None):
         j = np.arange(max(j[0] - 1, 0), min(j[-1] + 2, len(env.lat)))
         Z = env.bathy[np.ix_(j, i)]
         fig.add_trace(go.Heatmap(x=(env.lon[i] - lon0) * kx, y=(env.lat[j] - lat0) * ky, z=Z, colorscale="deep",
-                                 zsmooth="best", showscale=False, opacity=0.55,
-                                 hovertemplate="fond %{z:.0f} m<extra></extra>"))
+                                 zsmooth="best", showscale=False, opacity=0.55, hoverinfo="skip"))
+        # (pas de survol sur la bathymétrie : sinon le clic « attrape » la maille de 3 km au lieu de la grille de clic)
     # anneaux de distance autour de la frégate
     step = 1.0 if H <= 4 else (2.0 if H <= 9 else 5.0)
     t = np.linspace(0, 2 * np.pi, 181)
@@ -1291,9 +1291,11 @@ def zoom_figure(env, sub, ship, geo, towed=None):
                        text=f"↑ N · symboles agrandis ×{L_sub / SUB.longueur:.0f} · pointillés = sillage (le bâtiment avance vers l'avant)", font=dict(size=10, color=C["muted"]))
     # grille invisible pour les clics : on peut placer le sous-marin ou la frégate depuis cette vue
     # (un clic sur la bathymétrie renverrait le centre d'une maille de 3 km : trop grossier)
-    gx, gy = np.meshgrid(np.linspace(cx - H, cx + H, 81), np.linspace(cy - H, cy + H, 81))
+    # La vue est plus large que haute : la grille couvre toute la largeur visible (±2,6 H), pas seulement ±H.
+    gx, gy = np.meshgrid(np.linspace(cx - 2.6 * H, cx + 2.6 * H, 157), np.linspace(cy - 1.05 * H, cy + 1.05 * H, 63))
     fig.add_trace(go.Scatter(x=gx.ravel(), y=gy.ravel(), mode="markers", customdata=["clic"] * gx.size,
-                             marker=dict(size=8, opacity=0), hoverinfo="none", showlegend=False))
+                             marker=dict(size=10, opacity=0), hovertemplate="clic : placer ici<extra></extra>",
+                             showlegend=False))
     fig.update_xaxes(range=[cx - H, cx + H], title="Est (km, depuis la frégate)", zeroline=False, showgrid=False)
     fig.update_yaxes(range=[cy - H, cy + H], title="Nord (km)", zeroline=False, showgrid=False,
                      scaleanchor="x", scaleratio=1)
