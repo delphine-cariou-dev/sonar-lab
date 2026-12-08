@@ -137,7 +137,9 @@ def build_scene(res, decoys=True, seed=0):
             pts += to_absolute(shape, scene.brg_sub, C * a["t"] / 2.0, 10 ** (a["level"] / 10.0) / noise, elev=el)
         a0 = max(res["arrivals"], key=lambda a: a["level"])
         objects.append(dict(kind=SUB, brg=scene.brg_sub % 360, r=C * a0["t"] / 2.0, pts=pts, z=z_sub, z_bottom=zb_sub,
-                            rs=[C * a["t"] / 2.0 for a in res["arrivals"]]))   # un écho par trajet
+                            rs=[C * a["t"] / 2.0 for a in res["arrivals"]],   # un écho par trajet
+                            paths=[f"aller {a['aller']}, retour {a['retour']}" for a in res["arrivals"]],
+                            main=res["arrivals"].index(a0)))
     if decoys:
         for kind, n in ((WRECK, rng.integers(1, 3)), (SCHOOL, rng.integers(1, 3))):
             for _ in range(int(n)):
@@ -186,13 +188,27 @@ def stage1(objects, sig, rng):
 
 
 def _associate(c, objects):
+    """Vérité d'un candidat. Pour le sous-marin, chaque trajet (direct, rebond surface, rebond fond…) donne son
+    propre écho, à sa propre distance : c["sub_path"] dit lequel, c["ghost"] = True si ce n'est pas l'écho
+    principal (copie due aux trajets multiples, plus loin et plus faible)."""
     best, kind = None, NOISE
+    c.pop("sub_path", None)
+    c["ghost"] = False
     for o in objects:
         db = abs((c["brg"] - o["brg"] + 180) % 360 - 180)
-        dr = min(abs(c["r"] - r) for r in o.get("rs", [o["r"]]))   # sous-marin : n'importe lequel de ses trajets
+        rs = o.get("rs", [o["r"]])
+        k = int(np.argmin([abs(c["r"] - r) for r in rs]))           # sous-marin : n'importe lequel de ses trajets
+        dr = abs(c["r"] - rs[k])
         ext = 150.0 if o["kind"] == SCHOOL else 60.0
         if db < ASSOC_DEG and dr < ASSOC_M + ext and (best is None or dr < best):
             best, kind = dr, o["kind"]
+            if "paths" in o:
+                main_r = rs[o["main"]]
+                c["sub_path"] = o["paths"][k]
+                c["ghost"] = abs(rs[k] - main_r) > ASSOC_M + ext
+            else:
+                c.pop("sub_path", None)
+                c["ghost"] = False
     return kind
 
 

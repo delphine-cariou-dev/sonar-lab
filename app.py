@@ -988,13 +988,19 @@ def ia_body(a):
     for i, c in enumerate(cands, 1):
         pred = IA_CLASSES[c["pred"]] if c.get("pred") is not None else "—"
         ok = c.get("pred") == c["truth"] if c.get("pred") is not None else None
+        if c.get("ghost"):
+            ok = None                     # écho fantôme du sous-marin : ni bonne ni mauvaise réponse
         rows.append(html.Tr([html.Td(str(i)), html.Td(f"{c['brg']:.0f}°"), html.Td(f"{c['r'] / 1000:.2f} km"),
                              html.Td(f"{c['db']:.0f} dB"),
                              html.Td(f"{c['z_est']:.0f} m / {c['z_bottom']:.0f} m" if "z_est" in c else "—"),
                              html.Td(pred),
                              html.Td(f"{c['probs'][IA_SUB]:.2f}" if "probs" in c else "—"),
                              html.Td(why(c), className="small"),
-                             html.Td(IA_CLASSES[c["truth"]] + ("" if ok is None else (" ✓" if ok else " ✗")))]))
+                             html.Td(("écho fantôme du sous-marin (" + c["sub_path"] + ")" if c.get("ghost") else
+                                      IA_CLASSES[c["truth"]] + ("" if ok is None else (" ✓" if ok else " ✗"))),
+                                     title="Trajets multiples : le même sous-marin renvoie un écho par trajet "
+                                           "(direct, rebond en surface, rebond au fond). Un trajet plus long revient "
+                                           "plus tard, donc paraît plus loin, et plus faible." if c.get("ghost") else None)]))
     table = html.Table(className="table", children=[head, *rows]) if cands else html.Div(
         f"L'étage 1 n'a trouvé aucun écho au-dessus du seuil CFAR ({a['sig'].get('det_db', 0):.1f} dB).", className="hint")
     return html.Div(children=[
@@ -1007,6 +1013,13 @@ def ia_body(a):
             "Carrés numérotés = candidats (couleur = classe prédite) ; petites croix = vérité."]),
         dcc.Graph(figure=ia2_screen_figure(a), config={"displaylogo": False}),
         html.Div(className="pad", children=table),
+        *([html.Div(className="hint pad", children=[
+            html.B("Écho fantôme. "),
+            "Le même sous-marin renvoie un écho par trajet : direct, rebond en surface, rebond au fond. Un trajet "
+            "plus long revient plus tard, donc l'écho paraît plus loin, dans la même direction, et plus faible. "
+            "Ce n'est pas un second sous-marin : le classer « banc » ou « sous-marin » n'est ni juste ni faux. "
+            "Sa profondeur estimée trahit le rebond : sous le fond (rebond au fond) ou au-dessus de la surface "
+            "(rebond en surface)."])] if any(c.get("ghost") for c in cands) else []),
         *([html.Div(className="ia-inputs", children=[
             html.Div("🧠 Données utilisées par l'IA : entrée 1, vignette PPI de chaque candidat", className="ia-inputs-title"),
             html.Div(className="hint", children=[
