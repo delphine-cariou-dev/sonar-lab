@@ -25,7 +25,7 @@ from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.equations import LAYER_EQ, TAB_EQ, eq_box
 from sonar_tp.mines import SEABEDS, litto3d_files, survey as mines_survey, apply_classifier as mines_apply_ia
-from sonar_tp.figures import mines_scene_figure, mines_snippets_figure, mines_view_figure
+from sonar_tp.figures import ia_inputs_figure, mines_scene_figure, mines_snippets_figure, mines_view_figure
 from sonar_tp.figures import MINE_COLORS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
                               ia2_screen_figure, mines_geometry_figure, mines_image_figure, sas_depth_figure,
@@ -170,6 +170,25 @@ def same_geometry(res, ship, sub):
 # ---------------------------------------------------------------------------
 def card(title, children, className=""):
     return html.Div(className=f"card {className}", children=[html.Div(title, className="card-title"), *children])
+
+
+def ia_inputs_box(c, z_true=None):
+    """Cadre cyan : exactement ce que reçoit le réseau (v3) pour ce candidat : vignette PPI, vignette SAS
+    idéalisée (sas_fast, pas la rétroprojection affichée au-dessus) et les 3 nombres de profondeur."""
+    zb = c["z_bottom"]
+    return html.Div(className="ia-inputs", children=[
+        html.Div("🧠 Données utilisées par l'IA pour ce ping (3 entrées du réseau)", className="ia-inputs-title"),
+        html.Div(className="hint", children=[
+            "Le réseau ne voit ni les données brutes ni l'image focalisée ci-dessus. Il reçoit la vignette PPI de "
+            "l'écho, une vignette SAS ", html.B("idéalisée"), " (calcul rapide qui dessine directement le résultat "
+            "d'un SAS parfait : trajectoire exacte, cible immobile, résolutions c/2B × D/2 ; c'est ce qui permet "
+            "d'en générer des milliers pour l'entraînement) et la profondeur estimée par l'antenne verticale."]),
+        dcc.Graph(figure=ia_inputs_figure(c), config={"displaylogo": False}),
+        html.Div(className="ia-depth", children=[
+            html.B("Entrée 3 · profondeur : "),
+            f"estimée {c['z_est']:.0f} m · fond {zb:.0f} m · hauteur au-dessus du fond {zb - c['z_est']:.0f} m"
+            + (f"  (vérité : {z_true:.0f} m)" if z_true is not None else "")]),
+    ])
 
 
 def tip(key):
@@ -811,13 +830,16 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                     f"{c['L_sa']:.0f} m. Hypothèses : trajectoire parfaite, sous-marin immobile."]),
                 html.Div(className="ppi-pair", children=[
                     dcc.Graph(figure=sas_map_figure(sa, sub["heading"], raw=True,
-                                                    title="① Brut : pings avec bruit, avant traitement SAS"),
+                                                    title="① Données brutes, avant focalisation (pings avec bruit)"),
                               config={"displaylogo": False}),
                     dcc.Graph(figure=sas_map_figure(sa, sub["heading"],
-                                                    title="② Traité : image SAS avec bruit (vue de dessus)"),
+                                                    title="② Image SAS focalisée par rétroprojection (vue de dessus)"),
                               config={"displaylogo": False}),
                 ]),
+                ia_inputs_box(sa["cands"][0], g["z_true"]),
                 html.Div(className="hint pad", children=[
+                    html.B("Ces deux images servent à comprendre ; elles ne sont pas données à l'IA (cadre cyan "
+                           "ci-dessus). "),
                     html.B("Les deux images ont les mêmes axes (Est / Nord, centrés sur le sous-marin), la même "
                            "échelle de couleur et le même contour en pointillés. "),
                     html.B("① Brut. "),
@@ -956,15 +978,22 @@ def ia_body(a):
             "Carrés numérotés = candidats (couleur = classe prédite) ; petites croix = vérité."]),
         dcc.Graph(figure=ia2_screen_figure(a), config={"displaylogo": False}),
         html.Div(className="pad", children=table),
+        *([html.Div(className="ia-inputs", children=[
+            html.Div("🧠 Données utilisées par l'IA : entrée 1, vignette PPI de chaque candidat", className="ia-inputs-title"),
+            html.Div(className="hint", children=[
+                html.B("② Étage 2 · vignettes : "),
+                "distance en horizontal (±128 m), relèvement en vertical (±16°). Un sous-marin = un écho long "
+                "(sa coque) avec quelques points forts (avant, kiosque, arrière) ; une épave = quelques points "
+                "irréguliers, plus courte ; un banc = un nuage étalé et granuleux. Les barres donnent les probabilités. "
+                "Le réseau reçoit aussi, pour chaque candidat, une vignette SAS idéalisée et la profondeur estimée "
+                "(entrées 2 et 3, visibles dans l'onglet « Image SAS »)."
+                + "".join(f" Candidat {i} : profondeur estimée {c['z_est']:.0f} m." for i, c in enumerate(cands, 1)
+                          if "z_est" in c)]),
+            dcc.Graph(figure=ia2_patches_figure(a), config={"displaylogo": False})])] if cands else []),
         *([html.Div(className="hint pad", children=[
-            html.B("② Étage 2 · vignettes : "),
-            "distance en horizontal (±128 m), relèvement en vertical (±16°). Un sous-marin = un écho long "
-            "(sa coque) avec quelques points forts (avant, kiosque, arrière) ; une épave = quelques points "
-            "irréguliers, plus courte ; un banc = un nuage étalé et granuleux. Les barres donnent les probabilités."]),
-           dcc.Graph(figure=ia2_patches_figure(a), config={"displaylogo": False})] if cands else []),
-        *([html.Div(className="hint pad", children=[
-            html.B("③ Pour comparer : image SAS (sonar à antenne synthétique). "),
-            "Le classifieur n'utilise que les vignettes PPI. À gauche, la même vignette PPI à la même échelle "
+            html.B("③ Pour comparer : image SAS focalisée par rétroprojection (non utilisée par l'IA). "),
+            "Cette image complète n'est pas donnée au réseau : il reçoit une vignette SAS idéalisée, calculée plus "
+            "vite (onglet « Image SAS »). À gauche, la même vignette PPI à la même échelle "
             "(128 m × 128 m) ; à droite, ce que donnerait un SAS : le porteur avance en ligne droite, émet un ping tous "
             "les D/2 mètres et additionne les échos en phase. La résolution le long de la route devient D/2, "
             "quelle que soit la distance : la coque apparaît en longueur ET en largeur, même vue de profil. "

@@ -340,3 +340,9 @@ input[type="radio"] { accent-color: var(--cyan); }
 .sidebar .eq-box { margin: 8px 0; padding: 8px 10px; grid-template-columns: 1fr !important; }
 .sidebar .eq-item mjx-container { font-size: 95% !important; }
 .eq-box { grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); }
+
+/* Données utilisées par l'IA : cadre cyan */
+.ia-inputs { margin: 12px 6px; padding: 10px 12px; border: 2px solid var(--cyan); border-radius: 12px;
+  background: rgba(34,211,238,0.05); }
+.ia-inputs-title { color: var(--cyan); font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+.ia-depth { font-size: 13px; color: #e2e8f0; padding: 6px 4px 2px; }

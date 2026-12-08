@@ -1583,3 +1583,32 @@ def mines_snippets_figure(cands, max_n=12, height=None):
     _style(fig, height=height or 170 * nrow + 40, margin=dict(l=10, r=10, t=40, b=10))
     fig.update_layout(plot_bgcolor="#000000")
     return fig
+
+
+def ia_inputs_figure(c, height=380):
+    """Les deux images données au réseau (v3) pour un candidat, telles qu'il les reçoit :
+    vignette PPI (32 faisceaux de 1° × 64 cases de 4 m) et vignette SAS idéalisée (64 × 64 pixels de 2 m).
+    Distance en horizontal dans les deux, même échelle de couleur (dB au-dessus du bruit)."""
+    from ml.sas import SAS_N, SAS_PIX
+    fig = make_subplots(rows=1, cols=2, horizontal_spacing=0.1, subplot_titles=[
+        "Entrée 1 · vignette PPI : 32 faisceaux de 1° × 64 cases de 4 m",
+        "Entrée 2 · vignette SAS idéalisée : 64 × 64 pixels de 2 m"])
+    pb = c["patch_db"]
+    fig.add_trace(go.Heatmap(z=np.clip(pb, -5, 45), x=np.linspace(-128, 128, pb.shape[1]),
+                             y=(np.arange(pb.shape[0]) - pb.shape[0] / 2 + 0.5) * 1.0, colorscale=SONAR_GREEN,
+                             zmin=-3, zmax=30, showscale=False,
+                             hovertemplate="%{x:.0f} m · %{y:.0f}° · %{z:.0f} dB<extra></extra>"), row=1, col=1)
+    sd = c["sas_db"]
+    ax = (np.arange(SAS_N) - SAS_N / 2 + 0.5) * SAS_PIX
+    fig.add_trace(go.Heatmap(z=np.clip(sd.T, -5, 90), x=ax, y=ax, colorscale=SONAR_GREEN, zmin=-3, zmax=30,
+                             colorbar=dict(title=dict(text="dB / bruit", side="right"), thickness=10, len=0.8),
+                             hovertemplate="%{x:.0f} m · %{y:.0f} m · %{z:.0f} dB<extra></extra>"), row=1, col=2)
+    fig.update_xaxes(title="distance (m), 0 = écho", row=1, col=1)
+    fig.update_yaxes(title="relèvement (°), 0 = écho", row=1, col=1)
+    fig.update_xaxes(title="distance (m), 0 = écho", range=[-64, 64], row=1, col=2)
+    fig.update_yaxes(title="travers (m)", range=[-64, 64], scaleanchor="x2", scaleratio=1, row=1, col=2)
+    for a in fig.layout.annotations:
+        a.font = dict(size=12, color=C["cyan"])
+    _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
+    fig.update_layout(plot_bgcolor="#000000")
+    return fig
