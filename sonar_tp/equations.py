@@ -49,8 +49,21 @@ $$
 gisement = relèvement − cap de la frégate ; aspect = angle entre le cap du sous-marin et la ligne de visée
 (0° = dans l'axe, 90° = par le travers). Distances sur la sphère (rayon 6 371 km).
 """,
+    "phenomenes": r"""
+**Les phénomènes de propagation, et ce que l'appli en fait**
+
+| Phénomène | Ce que c'est | Dans l'appli |
+| --- | --- | --- |
+| Étalement géométrique (divergence) | L'énergie se répartit sur une surface de plus en plus grande : 20 log r (sphérique), 10 log r (cylindrique, guidée) | Compté par la densité de rayons dans chaque case |
+| Réfraction | Les rayons se courbent vers l'eau la plus lente (Snell-Descartes) | Tracé de rayons ; crée les zones d'ombre |
+| Absorption | L'eau transforme une part de l'énergie en chaleur, d'autant plus que la fréquence est haute | Francois-Garrison, α·r |
+| Réflexion | Rebond en direction miroir sur la surface ou le fond | Coefficients de Rayleigh (fond) et d'Eckart (surface) |
+| Diffusion | Énergie éparpillée par une surface rugueuse ; vers le sonar, c'est la réverbération | Perte au rebond (Eckart) ; réverbération dans le signal |
+| Diffraction | L'onde contourne un obstacle ou pénètre un peu dans une zone d'ombre | **Non modélisée** (limite des rayons) : la zone d'ombre est trop « franche » |
+| Interférences | Trajets qui arrivent ensemble s'ajoutent ou s'annulent (miroir de Lloyd) | **Pas dans TL** (somme incohérente) ; gérées dans l'estimation de profondeur |
+""",
     "rayons": r"""
-**Propagation : tracé de rayons** (équations de BELLHOP, intégration Runge-Kutta d'ordre 2)
+**Propagation : tracé de rayons** · phénomène : **réfraction** (équations de BELLHOP, intégration Runge-Kutta d'ordre 2)
 
 $$
 \frac{dr}{ds} = c\,\xi,\quad \frac{dz}{ds} = c\,\zeta,\quad
@@ -62,7 +75,7 @@ Conséquence, **loi de Snell-Descartes** : $\cos\theta / c = \text{constante}$ l
 qui se courbe donc toujours vers l'eau la plus lente.
 """,
     "tl": r"""
-**Perte de propagation TL** (énergie incohérente : on compte les rayons dans chaque case)
+**Perte de propagation TL** · phénomènes : **étalement géométrique** (divergence) + **absorption** + pertes aux rebonds (énergie incohérente : on compte les rayons dans chaque case)
 
 $$
 \mathrm{TL} = -10\log_{10}\frac{I}{I_0} + \alpha\,\frac{r}{1000},\qquad
@@ -72,7 +85,7 @@ $$
 H : poids du rayon (ouverture angulaire), |R|² : pertes à chaque rebond, α : absorption (dB/km).
 """,
     "absorption": r"""
-**Absorption : Francois & Garrison (1982)** · f en kHz, α en dB/km
+**Absorption : Francois & Garrison (1982)** · phénomène : **absorption** (relaxations chimiques + viscosité) · f en kHz, α en dB/km
 
 $$
 \alpha = \underbrace{\frac{A_1P_1f_1f^2}{f_1^2+f^2}}_{\text{acide borique}}
@@ -83,16 +96,22 @@ $$
 ≈ 0,06 dB/km à 1 kHz, 0,5 dB/km à 7 kHz, 35 dB/km à 100 kHz.
 """,
     "interfaces": r"""
-**Rebonds** · surface agitée (Kirchhoff/Eckart, σ = Hs/4) et fond (Rayleigh, interface fluide/fluide)
+**Rebonds** · phénomènes : **réflexion** (part renvoyée dans la direction miroir) et **diffusion** (part éparpillée par la rugosité, perdue pour le rayon)
+
+Surface agitée (Kirchhoff/Eckart, σ = Hs/4) :
 
 $$
-|R_s|^2 = e^{-4k^2\sigma^2\sin^2\theta},\qquad
-R_f = \frac{m\sin\theta - \sqrt{n^2-\cos^2\theta}}{m\sin\theta + \sqrt{n^2-\cos^2\theta}},\quad
-m = \frac{\rho_2}{\rho_1},\ n = \frac{c_1}{c_2}
+|R_s|^2 = e^{-4k^2\sigma^2\sin^2\theta}
+$$
+
+Fond (Rayleigh, interface fluide/fluide), avec m = ρ₂/ρ₁ et n = c₁/c₂ :
+
+$$
+R_f = \frac{m\sin\theta - \sqrt{n^2-\cos^2\theta}}{m\sin\theta + \sqrt{n^2-\cos^2\theta}}
 $$
 """,
     "ombre": r"""
-**Zone d'ombre** : cases qu'aucun rayon n'atteint sans avoir touché le fond (lissage gaussien puis
+**Zone d'ombre** · conséquence de la **réfraction** : cases qu'aucun rayon n'atteint sans avoir touché le fond (lissage gaussien puis
 fermeture morphologique pour gommer les trous dus au nombre fini de rayons).
 """,
     "signal": r"""

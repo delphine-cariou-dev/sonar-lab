@@ -351,3 +351,10 @@ input[type="radio"] { accent-color: var(--cyan); }
 .grid2 input[type="number"] { padding: 7px 4px; font-size: 13px; text-align: center; min-width: 0; }
 
 .field:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Encadré d'équations : un tableau prend toute la largeur */
+.eq-item:has(table) { grid-column: 1 / -1; }
+.eq-item table { border-collapse: collapse; width: 100%; margin: 4px 0; font-size: 12.5px; }
+.eq-item th, .eq-item td { border-bottom: 1px solid rgba(148,163,184,0.2); padding: 4px 8px; text-align: left;
+  vertical-align: top; }
+.eq-item th { color: #fbbf24; font-weight: 600; }

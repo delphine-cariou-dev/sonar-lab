@@ -536,7 +536,7 @@ app.layout = html.Div(className="app", children=[
                 ]),
                 dcc.Loading(dcc.Graph(id="section", config={"displaylogo": False}), type="circle",
                             color="#fbbf24"),
-                eq_box("rayons", "tl", "absorption", "interfaces", "ombre"),
+                eq_box("phenomenes", "rayons", "tl", "absorption", "interfaces", "ombre"),
             ]),
             html.Div(id="results", className="panel", children=[
                 dcc.Tabs(id="res-tab", value="signal", className="tabs", children=[
