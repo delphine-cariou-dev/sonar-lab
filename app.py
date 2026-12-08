@@ -457,6 +457,7 @@ app.layout = html.Div(className="app", children=[
                                   dcc.Input(id="bwv", type="number", value=15, min=3, max=90, step=1,
                                             debounce=True, className="field amber")]),
                     ]),
+                    html.Div(id="bw-note", className="hint", style={"marginTop": "6px"}),
                     html.Label("Effets pris en compte", className="field-label"),
                     dcc.Checklist(id="effects", value=[], className="checks", options=[
                         {"label": html.Span(["Houle (surface rugueuse, Hs local)", tip("houle")]), "value": "houle"},
@@ -1509,6 +1510,14 @@ def do_mcm(n, truth, n_ia, seabed, n_mines, n_rocks, alt, freq, sas, looks, view
     return body, ((f"🧠 IA appliquée : {n_decl} objet(s) déclaré(s) mine. " if cnn else "")
                   + f"{len(sv['cands'])} objet(s) détecté(s) · {found}/{n_m} mines trouvées · {nv} passe(s), "
                   f"{sv['looks']} ping(s). Après un changement de réglage, relancez le levé."), "▶  LANCER LE LEVÉ", audio
+
+
+@app.callback(Output("bw", "disabled"), Output("bw-note", "children"), Input("pulse", "value"))
+def bw_for_pulse(pulse):
+    """En CW la bande n'existe pas (fréquence pure) : le champ est grisé et on rappelle d'où vient la résolution."""
+    if pulse == "CW":
+        return True, "Sans effet en CW : la résolution vient de la durée (c·T/2)."
+    return False, "Résolution c/2B ; la durée ne règle plus que l'énergie."
 
 
 app.clientside_callback(

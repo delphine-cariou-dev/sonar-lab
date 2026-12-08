@@ -349,3 +349,5 @@ input[type="radio"] { accent-color: var(--cyan); }
 
 /* Champs numériques à deux colonnes : place pour 4 chiffres entre les boutons − et + */
 .grid2 input[type="number"] { padding: 7px 4px; font-size: 13px; text-align: center; min-width: 0; }
+
+.field:disabled { opacity: 0.35; cursor: not-allowed; }
