@@ -459,6 +459,9 @@ app.layout = html.Div(className="app", children=[
                     html.Div(["Détection par IA", tip("ia")], className="ia-title"),
                     dcc.Checklist(id="ia-decoys", value=["on"], className="checks", options=[
                         {"label": "Ajouter des leurres (épaves, bancs de poissons)", "value": "on"}]),
+                    html.Label(["Fausses alarmes tolérées (Neyman-Pearson)", tip("neyman")], className="field-label"),
+                    dcc.RadioItems(id="ia-pfa", value=0.05, className="radio-seg amber-seg", options=[
+                        {"label": "Pfa 5 %", "value": 0.05}, {"label": "Pfa 1 %", "value": 0.01}]),
                     html.Button("🧠  Détection IA", id="ia-btn", className="ia-btn"),
                     html.Div(id="ia-msg", className="hint"),
                 ]),
@@ -942,7 +945,9 @@ def ia_body(a):
             html.Div("Verdict de la chaîne", className="kpi-label"),
             html.Div(verdict, className="ia-prob " + ("good" if subs else "bad"), style={"fontSize": "20px"}),
             html.Div(f"{len(cands)} écho(s) retenu(s) par l'étage 1, classés par l'étage 2. "
-                     + ("Seuil P(sous-marin) à Pfa 5 % : " + f"{a['thr']:.2f}" if a.get("thr") is not None
+                     + (f"Décision de Neyman-Pearson : « sous-marin » si P(sous-marin) ≥ {a['thr']:.2f}, seuil "
+                        f"réglé pour {a.get('pfa', 0.05) * 100:.0f} % de fausses alarmes sur le jeu de test ; sinon "
+                        "la plus probable des autres classes." if a.get("thr") is not None
                         else "Pas encore d'évaluation : classe la plus probable."), className="ia-text small")]))
     # vérité
     info = []
@@ -963,7 +968,22 @@ def ia_body(a):
                                                             *[html.Div(i, className="ia-text small") for i in info]]))
     # tableau des candidats
     head = html.Tr([html.Th(h) for h in ("#", "relèvement", "distance", "niveau", "profondeur estimée / fond",
-                                         "prédiction", "P(sous-marin)", "vérité")])
+                                         "prédiction", "P(sous-marin)", "pourquoi", "vérité")])
+    thr = a.get("thr")
+
+    def why(c):
+        """La raison de la décision, en clair (seuil de Neyman-Pearson ou classe la plus probable)."""
+        if "probs" not in c or c.get("pred") is None:
+            return "—"
+        p = c["probs"]
+        best = max(range(len(p)), key=lambda k: p[k])
+        if thr is None:
+            return f"classe la plus probable ({p[best] * 100:.0f} %)"
+        if c["pred"] == IA_SUB:
+            return (f"P(sous-marin) {p[IA_SUB]:.2f} ≥ seuil {thr:.2f}"
+                    + (f", alors que {IA_CLASSES[best]} est plus probable ({p[best] * 100:.0f} %)" if best != IA_SUB else ""))
+        return f"P(sous-marin) {p[IA_SUB]:.2f} < seuil {thr:.2f} ; {IA_CLASSES[c['pred']]} {p[c['pred']] * 100:.0f} %"
+
     rows = []
     for i, c in enumerate(cands, 1):
         pred = IA_CLASSES[c["pred"]] if c.get("pred") is not None else "—"
@@ -973,6 +993,7 @@ def ia_body(a):
                              html.Td(f"{c['z_est']:.0f} m / {c['z_bottom']:.0f} m" if "z_est" in c else "—"),
                              html.Td(pred),
                              html.Td(f"{c['probs'][IA_SUB]:.2f}" if "probs" in c else "—"),
+                             html.Td(why(c), className="small"),
                              html.Td(IA_CLASSES[c["truth"]] + ("" if ok is None else (" ✓" if ok else " ✗")))]))
     table = html.Table(className="table", children=[head, *rows]) if cands else html.Div(
         f"L'étage 1 n'a trouvé aucun écho au-dessus du seuil CFAR ({a['sig'].get('det_db', 0):.1f} dB).", className="hint")
@@ -1015,14 +1036,14 @@ def ia_body(a):
 
 @app.callback(
     Output("ia", "data"), Output("res-tab", "value"), Output("ia-msg", "children"),
-    Input("ia-btn", "n_clicks"), State("ping", "data"), State("ia-decoys", "value"),
+    Input("ia-btn", "n_clicks"), State("ping", "data"), State("ia-decoys", "value"), State("ia-pfa", "value"),
     prevent_initial_call=True,
 )
-def do_ia(n, key, decoys):
+def do_ia(n, key, decoys, pfa=0.05):
     res = PINGS.get(key) if key else None
     if res is None:
         return no_update, no_update, "Lancez d'abord un ping."
-    a = analyse2(res, decoys=bool(decoys), seed=int(n or 0))
+    a = analyse2(res, decoys=bool(decoys), seed=int(n or 0), pfa=float(pfa or 0.05))
     a["ping"] = key
     ia_key = uuid.uuid4().hex
     IA[ia_key] = a

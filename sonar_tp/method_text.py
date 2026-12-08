@@ -260,6 +260,10 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
+    "neyman": "Critère de Neyman-Pearson : on choisit d'abord le taux de fausses alarmes toléré (Pfa),\n"
+              "puis le seuil η sur P(sous-marin) qui le respecte, ce qui maximise la détection.\n"
+              "Pfa 5 % : seuil bas, on rate très peu de sous-marins mais plus de fausses alertes.\n"
+              "Pfa 1 % : seuil plus haut, moins de fausses alertes. Seuils lus sur le jeu de test.",
     "mcm_seabed": "Type de fond : sable fin (lisse), rides de sable (stries régulières), fond rocheux\n"
                   "(blocs qui font eux aussi des ombres : le cas difficile), ou relief réel Litto3D\n"
                   "(MNT LIDAR 1 m du SHOM et de l'IGN, à télécharger dans data/litto3d/).",

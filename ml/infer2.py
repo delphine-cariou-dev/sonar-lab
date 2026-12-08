@@ -69,12 +69,14 @@ def checkpoint_inputs(ckpt=None):
         return tuple(k for k in ("ppi", "sas", "depth") if k in name) or ("ppi",)
 
 
-def sub_threshold(ckpt):
-    """Seuil sur P(sous-marin) à Pfa 5 % lu dans eval_vignettes_*.json, sinon None (classe la plus probable)."""
+def sub_threshold(ckpt, pfa=0.05):
+    """Seuil de Neyman-Pearson sur P(sous-marin) : la valeur que ne dépassent que `pfa` (5 % ou 1 %) des
+    non-sous-marins du jeu de test, lue dans eval_vignettes_*.json ; sinon None (classe la plus probable)."""
+    key = f"seuil_a_pfa_{pfa:g}"
     for e in sorted(Path(ckpt).parent.glob("eval_vignettes_*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         d = json.loads(e.read_text(encoding="utf-8"))["detecteurs"].get("CNN", {})
-        if "seuil_a_pfa_0.05" in d:
-            return float(d["seuil_a_pfa_0.05"]), e.name
+        if key in d:
+            return float(d[key]), e.name
     return None, None
 
 
@@ -308,7 +310,7 @@ def classify(cands, ckpt):
     return val_auc
 
 
-def analyse(res, decoys=True, seed=0):
+def analyse(res, decoys=True, seed=0, pfa=0.05):
     objects, sig, rng = build_scene(res, decoys, seed)
     screen_db, cands = stage1(objects, sig, rng)
     cands = stage2(objects, sig, cands, rng)
@@ -327,8 +329,8 @@ def analyse(res, decoys=True, seed=0):
     except ImportError:
         out["error"] = "PyTorch n'est pas installé dans l'environnement qui lance l'appli."
         return out
-    thr, src = sub_threshold(ckpt)
-    out.update(thr=thr, thr_source=src)
+    thr, src = sub_threshold(ckpt, pfa)
+    out.update(thr=thr, thr_source=src, pfa=pfa)
     for c in cands:
         p = np.asarray(c["probs"])
         c["pred"] = SUB if (thr is not None and p[SUB] >= thr) else int(np.argmax(p if thr is None else

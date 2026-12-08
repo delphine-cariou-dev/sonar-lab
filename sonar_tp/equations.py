@@ -194,7 +194,20 @@ P(\text{classe}\ i) = \frac{e^{z_i}}{\sum_j e^{z_j}}\ \ \text{(softmax)},\qquad
 \mathcal{L} = -\log P(\text{vraie classe})\ \ \text{(entropie croisée)}
 $$
 
-Décision « sous-marin » si P(sous-marin) dépasse le seuil réglé pour Pfa = 5 % sur le jeu de test.
+Décision « sous-marin » si P(sous-marin) dépasse le seuil de Neyman-Pearson (ci-dessous).
+""",
+    "neyman_pearson": r"""
+**Décision : critère de Neyman-Pearson** · on fixe le taux de fausses alarmes toléré, puis on détecte le plus possible
+
+$$
+\text{« sous-marin » si } P(\text{sous-marin}) \ge \eta,\qquad
+\eta \text{ tel que } P_{fa} = P\big(P(\text{sous-marin}) \ge \eta \mid \text{pas de sous-marin}\big) = 5\ \%\ \text{ou}\ 1\ \%
+$$
+
+η est lu sur le jeu de test : la valeur que ne dépassent que 5 % (ou 1 %) des épaves, bancs et bruits.
+Le lemme de Neyman-Pearson montre que seuiller ainsi une statistique de vraisemblance maximise P_d à P_fa fixée.
+Un candidat peut donc être déclaré « sous-marin » alors qu'une autre classe est plus probable : en lutte
+anti-sous-marine, une non-détection coûte plus cher qu'une fausse alerte.
 """,
     "mines_echo": r"""
 **Niveau reçu du fond : équation du sonar (réverbération)** · par pixel de 10 cm × 10 cm
@@ -301,7 +314,7 @@ TAB_EQ = {
     "depth": ("tl", "absorption"),
     "paths": ("arrivees",),
     "compare": ("tl",),
-    "ia": ("ia", "sas", "interfero"),
+    "ia": ("ia", "neyman_pearson", "sas", "interfero"),
 }
 LAYER_EQ = {"bathy": ("copernicus",), "T": ("copernicus",), "S": ("copernicus",), "c": ("mackenzie",),
             "hs": ("copernicus", "houle")}
