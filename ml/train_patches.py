@@ -1,9 +1,12 @@
 """
 Entraîne le classifieur de vignettes (4 classes).
 
-    python ml/train_patches.py data/ml3 --epochs 30                         # PPI + SAS + profondeur (v3)
+    python ml/train_patches.py data/ml3 --epochs 30                         # PPI + SAS (modèle de l'appli)
     python ml/train_patches.py data/ml3 --inputs ppi --epochs 30            # PPI seul (comme la v2)
-    python ml/train_patches.py data/ml3 --inputs ppi,sas --epochs 30        # PPI + SAS
+    python ml/train_patches.py data/ml3 --inputs ppi,sas,depth --epochs 30  # + profondeur (ablation)
+
+La profondeur est toujours calculée et enregistrée (F) par ml/generate_patches.py, mais elle n'entre plus
+dans le modèle par défaut : l'ablation a montré qu'elle n'apporte rien quand l'image SAS est là.
 
 --inputs choisit les entrées : ppi (vignette PPI), sas (vignette SAS), depth (profondeur estimée,
 fond, hauteur au-dessus du fond). Comparer les trois modèles = étude d'ablation.
@@ -80,7 +83,7 @@ def main():
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--patience", type=int, default=7)
-    ap.add_argument("--inputs", default="ppi,sas,depth", help="entrées parmi ppi, sas, depth (séparées par des virgules)")
+    ap.add_argument("--inputs", default="ppi,sas", help="entrées parmi ppi, sas, depth (séparées par des virgules)")
     ap.add_argument("--name", default=None, help="nom du dossier de sortie (défaut : d'après les entrées)")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()

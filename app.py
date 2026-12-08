@@ -35,7 +35,7 @@ from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patc
                               ping_section_figure, ppi_figure,
                               ping_signal_figure, profile_figure, section_figure,
                               ship_view_figure, side_view_figure)
-from ml.infer2 import analyse as analyse2, sas_for_ping
+from ml.infer2 import analyse as analyse2, checkpoint_inputs, sas_for_ping
 from ml.objects import CLASSES as IA_CLASSES, SUB as IA_SUB
 from sonar_tp.audio import make_audio, make_survey_audio
 from sonar_tp.simulation import PingParams, run_ping, sonar_position
@@ -173,21 +173,29 @@ def card(title, children, className=""):
 
 
 def ia_inputs_box(c, z_true=None):
-    """Cadre cyan : exactement ce que reçoit le réseau (v3) pour ce candidat : vignette PPI, vignette SAS
-    idéalisée (sas_fast, pas la rétroprojection affichée au-dessus) et les 3 nombres de profondeur."""
+    """Cadre cyan : exactement ce que reçoit le réseau utilisé par l'appli pour ce candidat (selon ses entrées) :
+    vignette PPI, vignette SAS idéalisée (sas_fast, pas la rétroprojection affichée au-dessus), profondeur."""
+    inp = checkpoint_inputs() or ("ppi", "sas")
     zb = c["z_bottom"]
+    depth_txt = f"profondeur estimée {c['z_est']:.0f} m · fond {zb:.0f} m" + (
+        f" (vérité : {z_true:.0f} m)" if z_true is not None else "")
     return html.Div(className="ia-inputs", children=[
-        html.Div("🧠 Données utilisées par l'IA pour ce ping (3 entrées du réseau)", className="ia-inputs-title"),
+        html.Div(f"🧠 Données utilisées par l'IA pour ce ping ({len(inp)} entrée(s) du réseau)",
+                 className="ia-inputs-title"),
         html.Div(className="hint", children=[
             "Le réseau ne voit ni les données brutes ni l'image focalisée ci-dessus. Il reçoit la vignette PPI de "
-            "l'écho, une vignette SAS ", html.B("idéalisée"), " (calcul rapide qui dessine directement le résultat "
-            "d'un SAS parfait : trajectoire exacte, cible immobile, résolutions c/2B × D/2 ; c'est ce qui permet "
-            "d'en générer des milliers pour l'entraînement) et la profondeur estimée par l'antenne verticale."]),
+            "l'écho" + (" et une vignette SAS " if "sas" in inp else ""),
+            *([html.B("idéalisée"), " (calcul rapide qui dessine directement le résultat d'un SAS parfait : "
+               "trajectoire exacte, cible immobile, résolutions c/2B × D/2 ; c'est ce qui permet d'en générer des "
+               "milliers pour l'entraînement)"] if "sas" in inp else []),
+            "."]),
         dcc.Graph(figure=ia_inputs_figure(c), config={"displaylogo": False}),
-        html.Div(className="ia-depth", children=[
-            html.B("Entrée 3 · profondeur : "),
-            f"estimée {c['z_est']:.0f} m · fond {zb:.0f} m · hauteur au-dessus du fond {zb - c['z_est']:.0f} m"
-            + (f"  (vérité : {z_true:.0f} m)" if z_true is not None else "")]),
+        html.Div(className="ia-depth", children=(
+            [html.B("Entrée 3 · profondeur : "), depth_txt] if "depth" in inp else
+            [html.B("Profondeur : non utilisée par l'IA. "),
+             f"L'étude d'ablation montre qu'elle n'apporte rien quand l'image SAS est déjà là "
+             f"(détection 98,3 % sans, 97,9 % avec, à 1 % de fausses alarmes) : on garde le modèle le plus simple. "
+             f"Pour information : {depth_txt}."])),
     ])
 
 
@@ -985,10 +993,11 @@ def ia_body(a):
                 "distance en horizontal (±128 m), relèvement en vertical (±16°). Un sous-marin = un écho long "
                 "(sa coque) avec quelques points forts (avant, kiosque, arrière) ; une épave = quelques points "
                 "irréguliers, plus courte ; un banc = un nuage étalé et granuleux. Les barres donnent les probabilités. "
-                "Le réseau reçoit aussi, pour chaque candidat, une vignette SAS idéalisée et la profondeur estimée "
-                "(entrées 2 et 3, visibles dans l'onglet « Image SAS »)."
-                + "".join(f" Candidat {i} : profondeur estimée {c['z_est']:.0f} m." for i, c in enumerate(cands, 1)
-                          if "z_est" in c)]),
+                + ("Le réseau reçoit aussi, pour chaque candidat, une vignette SAS idéalisée (entrée 2, visible "
+                   "dans l'onglet « Image SAS »)." if "sas" in checkpoint_inputs() else "")
+                + (" Et la profondeur estimée (entrée 3)." + "".join(
+                    f" Candidat {i} : {c['z_est']:.0f} m." for i, c in enumerate(cands, 1) if "z_est" in c)
+                   if "depth" in checkpoint_inputs() else "")]),
             dcc.Graph(figure=ia2_patches_figure(a), config={"displaylogo": False})])] if cands else []),
         *([html.Div(className="hint pad", children=[
             html.B("③ Pour comparer : image SAS focalisée par rétroprojection (non utilisée par l'IA). "),

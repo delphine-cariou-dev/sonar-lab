@@ -39,11 +39,34 @@ ASSOC_M, ASSOC_DEG = 200.0, 6.0
 SAS_HALF = 150.0           # demi-largeur de la vue SAS de dessus (m) : 300 m × 300 m
 
 
+# Modèle retenu pour l'appli : PPI + SAS. L'étude d'ablation (data/ml3/runs/*/eval_vignettes_test.json) montre
+# que la profondeur n'apporte rien de plus (Pd 97,9 % contre 98,3 % à Pfa 1 %) : on garde le modèle le plus simple.
+PREFERRED_RUN = "ppi+sas"
+
+
 def find_checkpoint():
-    """Dernier modèle de vignettes entraîné : data/ml2*/runs/*/best.pth ou data/ml3*/runs/*/best.pth, ou None."""
+    """Modèle de vignettes : data/ml3*/runs/ppi+sas/best.pth s'il existe, sinon le dernier entraîné
+    (data/ml2*/runs/*/best.pth ou data/ml3*/runs/*/best.pth), ou None."""
     c = sorted([*(ROOT / "data").glob("ml2*/runs/*/best.pth"), *(ROOT / "data").glob("ml3*/runs/*/best.pth")],
                key=lambda p: p.stat().st_mtime)
-    return c[-1] if c else None
+    pref = [p for p in c if p.parent.name == PREFERRED_RUN]
+    return pref[-1] if pref else (c[-1] if c else None)
+
+
+def checkpoint_inputs(ckpt=None):
+    """Entrées du modèle utilisé par l'appli : ('ppi',), ('ppi', 'sas') ou ('ppi', 'sas', 'depth')."""
+    ckpt = ckpt or find_checkpoint()
+    if ckpt is None:
+        return ()
+    try:
+        import torch
+        cfg = torch.load(str(ckpt), map_location="cpu").get("config", {})
+        if cfg.get("model") == "FusionCNN":
+            return tuple(cfg["inputs"])
+        return ("ppi",)
+    except Exception:
+        name = Path(ckpt).parent.name
+        return tuple(k for k in ("ppi", "sas", "depth") if k in name) or ("ppi",)
 
 
 def sub_threshold(ckpt):
