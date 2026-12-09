@@ -325,7 +325,9 @@ TIPS = {
     "pulse": "CW : fréquence pure, bande ≈ 1/T, résolution δr = c·T/2, pas de gain de compression.\n"
              "LFM : balayage de la bande B, résolution δr = c/2B, gain du filtre adapté 10 log(B·T).",
     "tp": "Durée d'impulsion T.\nPlus T est long, plus l'énergie émise est grande (E = P·T).\n"
-          "En CW cela dégrade la résolution (c·T/2).",
+          "En CW cela dégrade la résolution (c·T/2).\n"
+          "Zone aveugle : on n'écoute pas pendant l'émission (c·T/2 devant le sonar) ;\n"
+          "l'appli coupe la détection jusqu'à c·(T + 0,2 s) (cercle rouge sur le PPI et la vue zoomée).",
     "bw": "Bande B de la LFM (ignorée en CW).\nRésolution δr = c/2B ; gain 10 log(B·T).",
     "tilt": "Site (inclinaison) du faisceau vertical, positif vers le bas.\n"
             "Diagramme : B(θ) = 10^(−0,3·((θ − site)/(ouverture/2))²), plancher −25 dB.",

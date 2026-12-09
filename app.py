@@ -665,9 +665,9 @@ def update_ship(click, heading, source, n_aim, zclick=None, ship=None, sub=None,
     Output("side-eq", "children"),
     Input("sub", "data"), Input("ship", "data"), Input("layer", "value"), Input("source", "value"),
     Input("scale-tab", "value"), Input("sonar-type", "value"), Input("vds-tow", "value"),
-    Input("vds-depth", "value"),
+    Input("vds-depth", "value"), Input("tp", "value"),
 )
-def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100):
+def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100, tp=None):
     env = get_env(source)
     info = sub_info(env, sub)
     info_ship = point_info(env, ship["lat"], ship["lon"], FRIGATE.immersion_sonar)
@@ -682,7 +682,7 @@ def render(sub, ship, layer, source, tab, kind="coque", tow=300, vds_depth=100):
     if kind == "remorque":
         towed = dict(sonar_position(ship, float(tow or 300)), depth=float(vds_depth or 100), tow=float(tow or 300))
     if tab == "zoom":
-        side = zoom_figure(env, sub, ship, geo, towed)
+        side = zoom_figure(env, sub, ship, geo, towed, tp)
     else:
         side = (ship_view_figure(env, ship, info_ship, towed) if tab == "ship" else side_view_figure(env, sub, info))
     badge = [html.Span("●", className="dot"), env.name]
@@ -815,7 +815,11 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
             html.Div(f"{dur:.1f} s · émission à {p.f0 / 1000:g} kHz (après 0,6 s de silence), "
                      + echo_times_text(res["arrivals"], p.Tp)
                      if res["arrivals"] else f"{dur:.1f} s · aucun écho", className="hint")])
-    return store_ping(res), "", audio, "sas"          # affiche l'image SAS après chaque ping
+    r_blind = 1500.0 * (p.Tp + 0.2)
+    warn = (f"⚠ Sous-marin dans la zone aveugle : {geo['dist'] / 1000:.2f} km < {r_blind / 1000:.2f} km "
+            f"(c·(T + 0,2 s) avec T = {p.Tp * 1000:.0f} ms). Raccourcissez l'impulsion."
+            if geo["dist"] < r_blind else "")
+    return store_ping(res), warn, audio, "sas"        # affiche l'image SAS après chaque ping
 
 
 @app.callback(

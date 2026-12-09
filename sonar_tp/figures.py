@@ -801,6 +801,15 @@ def ppi_figure(res, data, env, ship, sub, ax_km, img, land, title=None, height=5
                                  line=dict(color="rgba(141,252,94,0.12)", width=1)))
         fig.add_annotation(x=1.07 * R * s_, y=1.07 * R * c_, showarrow=False, text=f"{b:03d}",
                            font=dict(size=11, color="rgba(141,252,94,0.8)"))
+    # Zone aveugle : pendant l'émission (c·T/2), puis jusqu'à la fin de la marge où le CFAR est coupé
+    Tp = res["params"]["Tp"]
+    r_tx, r_cut = 1.5 * Tp / 2, 1.5 * (Tp + 0.2)                  # km (c ≈ 1 500 m/s)
+    fig.add_shape(type="circle", x0=-r_cut, x1=r_cut, y0=-r_cut, y1=r_cut, layer="above",
+                  fillcolor="rgba(248,113,113,0.10)", line=dict(color="rgba(248,113,113,0.8)", width=1.2, dash="dash"))
+    fig.add_shape(type="circle", x0=-r_tx, x1=r_tx, y0=-r_tx, y1=r_tx, layer="above",
+                  fillcolor="rgba(248,113,113,0.25)", line=dict(color="rgba(248,113,113,0.9)", width=1))
+    fig.add_annotation(x=0, y=-r_cut, yshift=-9, showarrow=False, font=dict(size=10, color="#fca5a5"),
+                       text=f"zone aveugle {r_cut:.2f} km (émission c·T/2 = {r_tx * 1000:.0f} m + marge)")
     # Cap de la frégate
     hs_, hc_ = np.sin(np.radians(ship["heading"])), np.cos(np.radians(ship["heading"]))
     fig.add_trace(go.Scatter(x=[0, R * hs_], y=[0, R * hc_], mode="lines", hoverinfo="skip",
@@ -1231,7 +1240,7 @@ def ia2_patches_figure(a):
 # ---------------------------------------------------------------------------
 # Vue zoomée, de dessus : frégate, sous-marin, ligne de visée
 # ---------------------------------------------------------------------------
-def zoom_figure(env, sub, ship, geo, towed=None):
+def zoom_figure(env, sub, ship, geo, towed=None, tp_ms=None):
     """Vue de dessus centrée sur la scène, axes en km depuis la frégate. Symboles agrandis."""
     lat0, lon0 = ship["lat"], ship["lon"]
     kx = M_PER_DEG_F * np.cos(np.radians(lat0)) / 1000.0
@@ -1259,6 +1268,15 @@ def zoom_figure(env, sub, ship, geo, towed=None):
                                  line=dict(color="rgba(226,232,240,0.25)", width=1, dash="dot")))
         fig.add_annotation(x=rk * np.sin(np.pi / 4), y=rk * np.cos(np.pi / 4), text=f"{rk:g} km", showarrow=False,
                            font=dict(size=9, color="rgba(226,232,240,0.6)"))
+    # zone aveugle autour du sonar (frégate ou remorqué) : c·(T + 0,2 s), comme la détection de l'appli
+    if tp_ms:
+        T = float(tp_ms) / 1000.0
+        rb = 1.5 * (T + 0.2)
+        ox, oy = ((towed["lon"] - lon0) * kx, (towed["lat"] - lat0) * ky) if towed is not None else (0.0, 0.0)
+        fig.add_shape(type="circle", x0=ox - rb, x1=ox + rb, y0=oy - rb, y1=oy + rb,
+                      fillcolor="rgba(248,113,113,0.15)", line=dict(color="rgba(248,113,113,0.85)", width=1.2, dash="dash"))
+        fig.add_annotation(x=ox, y=oy - rb, yshift=-9, showarrow=False, font=dict(size=10, color="#fca5a5"),
+                           text=f"zone aveugle {rb:.2f} km (T = {T * 1000:.0f} ms)")
     # ligne de visée
     fig.add_trace(go.Scatter(x=[0, sx], y=[0, sy], mode="lines", hoverinfo="skip",
                              line=dict(color=C["amber"], width=1.5, dash="dash")))
