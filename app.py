@@ -25,6 +25,8 @@ from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.equations import LAYER_EQ, TAB_EQ, eq_box
 from sonar_tp.mines import SEABEDS, litto3d_files, survey as mines_survey, apply_classifier as mines_apply_ia
+from sonar_tp.figures import waterfall_figure
+from ml.waterfall import waterfall
 from sonar_tp.figures import ia_inputs_figure, mines_scene_figure, mines_snippets_figure, mines_view_figure
 from sonar_tp.figures import MINE_COLORS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
@@ -286,7 +288,8 @@ first_key = next(iter(SOURCES))
 env0 = get_env(first_key)
 SUB0, SHIP0 = default_scenario(env0)
 
-app = Dash(__name__, title="Ping & Seek · cache-cache sous la thermocline", update_title=None)
+app = Dash(__name__, title="Ping & Seek · cache-cache sous la thermocline", update_title=None,
+           suppress_callback_exceptions=True)   # contrôles créés à la volée (onglet Waterfall)
 
 # ---------------------------------------------------------------------------
 # Mode « Chasse aux mines » : drone + sonar latéral / SAS, fond, mines, rochers
@@ -542,6 +545,7 @@ app.layout = html.Div(className="app", children=[
                 dcc.Tabs(id="res-tab", value="signal", className="tabs", children=[
                     dcc.Tab(label="Signal reçu", value="signal", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Écran PPI", value="ppi", className="tab", selected_className="tab--sel"),
+                    dcc.Tab(label="Waterfall", value="waterfall", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Image SAS", value="sas", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Bilan sonar", value="budget", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Pertes selon la profondeur", value="depth", className="tab",
@@ -919,6 +923,26 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
             ]),
             ppi_explanation(res, d_raw, d_proc),
         ])
+    elif tab == "waterfall":
+        body = html.Div(children=[
+            html.Div(className="hint pad", children=[
+                html.B("Ce que regarde l'opérateur. "),
+                "Un seul ping ne suffit pas : on empile les pings successifs, le plus récent en haut. Ce qui compte, "
+                "c'est la trace. Un sous-marin bouge : sa trace est oblique. Une épave est immobile : trace verticale, "
+                "toujours au même endroit. Un banc de poissons dérive lentement et scintille : trace hachée. Le bruit "
+                "change à chaque ping et ne laisse pas de trace. Hypothèses : frégate immobile, propagation du ping "
+                "actuel reprise à chaque ping, pas d'effet Doppler. Cliquer sur la légende pour afficher la vérité."]),
+            html.Div(className="row", style={"alignItems": "center", "gap": "16px"}, children=[
+                html.Label("Vitesse du sous-marin", className="field-label"),
+                dcc.RadioItems(id="wf-speed", value=6, className="radio-seg amber-seg seg3", options=[
+                    {"label": f"{v} nœuds", "value": v} for v in (0, 6, 12)]),
+                html.Label("Pings", className="field-label"),
+                dcc.RadioItems(id="wf-n", value=40, className="radio-seg amber-seg seg3", options=[
+                    {"label": str(v), "value": v} for v in (20, 40, 60)]),
+            ]),
+            dcc.Loading(dcc.Graph(id="wf-graph", config={"displaylogo": False})),
+            html.Div(id="wf-info", className="hint pad"),
+        ])
     elif tab == "sas":
         if "sas" not in res:
             res["sas"] = sas_for_ping(res)
@@ -1290,6 +1314,28 @@ app.clientside_callback(
     Input("ping-audio", "children"),
     prevent_initial_call=True,
 )
+
+
+@app.callback(
+    Output("wf-graph", "figure"), Output("wf-info", "children"),
+    Input("wf-speed", "value"), Input("wf-n", "value"), State("ping", "data"),
+)
+def do_waterfall(speed, n, key):
+    res = PINGS.get(key) if key else None
+    if res is None:
+        return no_update, "Lancez d'abord un ping."
+    w = waterfall(res, n_pings=int(n or 40), speed_kn=float(speed or 0))
+    sub = next((o for o in w["truth"] if o["kind"] == 1), None)
+    if sub is not None:
+        db = (sub["brg"][-1] - sub["brg"][0] + 180.0) % 360.0 - 180.0
+        dr = sub["r"][-1] - sub["r"][0]
+        info = (f"{len(w['t'])} pings, un toutes les {w['pri']:.0f} s (PRI = 2R/c + 1 s, portée {w['R'] / 1000:.1f} km), "
+                f"soit {w['t'][-1] / 60:.1f} min. Le sous-marin (cap {w['heading']:.0f}°, {w['speed_kn']:.0f} nœuds) "
+                f"tourne de {db:+.1f}° en relèvement et change de {dr:+.0f} m en distance pendant ce temps. "
+                f"Largeur d'un faisceau : {360 / len(w['beams']):.1f}°.")
+    else:
+        info = "Aucun écho du sous-marin sur ce ping (zone d'ombre) : seuls les leurres apparaissent."
+    return waterfall_figure(w), info
 
 
 app.clientside_callback(

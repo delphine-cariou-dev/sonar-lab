@@ -215,6 +215,19 @@ $$
 
 Décision « sous-marin » si P(sous-marin) dépasse le seuil de Neyman-Pearson (ci-dessous).
 """,
+    "waterfall": r"""
+**Écran waterfall (cascade)** · une ligne par ping, empilées dans le temps
+
+$$
+\text{PRI} = \frac{2R}{c},\qquad \dot{\theta} = \frac{v_\perp}{R},\qquad \dot{r} = v_r
+$$
+
+PRI : intervalle entre deux pings (on attend le retour de la portée maximale R). Un sous-marin à la vitesse v
+se déplace de v·PRI entre deux lignes : sa composante perpendiculaire v⊥ fait tourner son relèvement de v⊥/R
+(rad/s), sa composante radiale v_r change sa distance. D'où une trace oblique ; une épave immobile trace une
+verticale ; un banc dérive lentement et scintille. On juge sur la trace, pas sur un seul ping
+(intégration sur plusieurs pings, *track-before-detect*).
+""",
     "neyman_pearson": r"""
 **Décision : critère de Neyman-Pearson** · on fixe le taux de fausses alarmes toléré, puis on détecte le plus possible
 
@@ -328,6 +341,7 @@ pour que l'écho, bien plus faible que l'émission, reste audible sans saturer.
 TAB_EQ = {
     "signal": ("signal", "cfar"),
     "ppi": ("ppi", "signal", "cfar"),
+    "waterfall": ("waterfall", "cfar"),
     "sas": ("sas", "interfero"),
     "budget": ("sonar_eq", "wenz", "albersheim"),
     "depth": ("tl", "absorption"),

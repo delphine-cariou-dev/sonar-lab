@@ -1649,3 +1649,47 @@ def ia_inputs_figure(c, height=380):
     _style(fig, height=height, margin=dict(l=60, r=10, t=40, b=50))
     fig.update_layout(plot_bgcolor="#000000")
     return fig
+
+
+def waterfall_figure(w, height=560):
+    """Deux cascades côte à côte, même axe vertical (temps, le ping le plus récent en haut) :
+    relèvement-temps (tout l'horizon) et distance-temps (secteur autour du sous-marin)."""
+    from ml.objects import SCHOOL, SUB, WRECK
+    tmin = w["t"] / 60.0
+    fig = make_subplots(rows=1, cols=2, shared_yaxes=True, horizontal_spacing=0.06, column_widths=[0.55, 0.45],
+                        subplot_titles=["Relèvement-temps : tout l'horizon",
+                                        f"Distance-temps : secteur ±{w['sector']:.0f}° autour de {w['brg0']:.0f}°"])
+    fig.add_trace(go.Heatmap(x=w["beams"], y=tmin, z=w["bt"], colorscale=SONAR_GREEN, zmin=-3, zmax=30,
+                             showscale=False, hovertemplate="%{x:.0f}° · t = %{y:.1f} min · %{z:.0f} dB<extra></extra>"),
+                  row=1, col=1)
+    fig.add_trace(go.Heatmap(x=w["r"] / 1000.0, y=tmin, z=w["rt"], colorscale=SONAR_GREEN, zmin=-3, zmax=30,
+                             colorbar=dict(title=dict(text="dB / bruit", side="right"), thickness=10, len=0.8),
+                             hovertemplate="%{x:.2f} km · t = %{y:.1f} min · %{z:.0f} dB<extra></extra>"),
+                  row=1, col=2)
+    names = {SUB: ("vérité : sous-marin", "#22d3ee"), WRECK: ("vérité : épave", "#f8fafc"),
+             SCHOOL: ("vérité : banc de poissons", "#fbbf24")}
+    shown = set()
+    for o in w["truth"]:
+        if o["kind"] not in names:
+            continue
+        name, col = names[o["kind"]]
+        first = o["kind"] not in shown
+        shown.add(o["kind"])
+        fig.add_trace(go.Scatter(x=o["brg"], y=tmin, mode="lines", line=dict(color=col, width=1.5, dash="dot"),
+                                 name=name, legendgroup=name, showlegend=first, visible="legendonly",
+                                 hoverinfo="skip"), row=1, col=1)
+        d = (np.asarray(o["brg"]) - w["brg0"] + 180.0) % 360.0 - 180.0
+        if np.any(np.abs(d) <= w["sector"]):
+            rr = np.where(np.abs(d) <= w["sector"], np.asarray(o["r"]) / 1000.0, np.nan)
+            fig.add_trace(go.Scatter(x=rr, y=tmin, mode="lines", line=dict(color=col, width=1.5, dash="dot"),
+                                     name=name, legendgroup=name, showlegend=False, visible="legendonly",
+                                     hoverinfo="skip"), row=1, col=2)
+    fig.update_xaxes(title="relèvement (°)", range=[0, 360], dtick=45, row=1, col=1)
+    fig.update_xaxes(title="distance (km)", range=[0, w["R"] / 1000.0], row=1, col=2)
+    fig.update_yaxes(title="temps depuis le 1er ping (min) ↑ plus récent", row=1, col=1)
+    _style(fig, height=height, margin=dict(l=60, r=10, t=50, b=50))
+    fig.update_layout(plot_bgcolor="#000000", legend=dict(orientation="h", y=-0.14, x=0, font=dict(size=11)),
+                      legend_title_text="Cliquer pour afficher : ")
+    for a in fig.layout.annotations:
+        a.font = dict(size=12)
+    return fig
