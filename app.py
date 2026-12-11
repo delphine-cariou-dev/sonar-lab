@@ -25,8 +25,8 @@ from sonar_tp.display import ppi_data, ppi_image
 from sonar_tp.method_text import SECTIONS, TIPS
 from sonar_tp.equations import LAYER_EQ, TAB_EQ, eq_box
 from sonar_tp.mines import SEABEDS, litto3d_files, survey as mines_survey, apply_classifier as mines_apply_ia
-from sonar_tp.figures import waterfall_figure
-from ml.waterfall import waterfall
+from sonar_tp.figures import passive_waterfall_figure, waterfall_figure
+from ml.waterfall import SL_CARGO, passive_waterfall, waterfall
 from sonar_tp.figures import ia_inputs_figure, mines_scene_figure, mines_snippets_figure, mines_view_figure
 from sonar_tp.figures import MINE_COLORS
 from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patches_figure, ia2_sas_figure,
@@ -927,18 +927,20 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
         body = html.Div(children=[
             html.Div(className="hint pad", children=[
                 html.B("Ce que regarde l'opérateur. "),
-                "Un seul ping ne suffit pas : on empile les pings successifs, le plus récent en haut. Ce qui compte, "
-                "c'est la trace. Un sous-marin bouge : sa trace est oblique. Une épave est immobile : trace verticale, "
-                "toujours au même endroit. Un banc de poissons dérive lentement et scintille : trace hachée. Le bruit "
-                "change à chaque ping et ne laisse pas de trace. Hypothèses : frégate immobile, propagation du ping "
-                "actuel reprise à chaque ping, pas d'effet Doppler. Cliquer sur la légende pour afficher la vérité."]),
-            html.Div(className="row", style={"alignItems": "center", "gap": "16px"}, children=[
+                "En écoute passive, on n'émet rien : chaque faisceau mesure le bruit qui arrive de sa direction, et on "
+                "empile une ligne toutes les 10 s, la plus récente en haut. Nord au centre (0°), est à droite. Un navire "
+                "qui fait du bruit dessine une trace ; s'il bouge, la trace penche. Une épave, silencieuse, est invisible "
+                "en passif. Le mode actif empile les pings : l'épave réapparaît (verticale), et on gagne la distance."]),
+            html.Div(className="row", style={"alignItems": "center", "gap": "16px", "flexWrap": "wrap"}, children=[
+                html.Label("Mode", className="field-label"),
+                dcc.RadioItems(id="wf-mode", value="passif", className="radio-seg amber-seg", options=[
+                    {"label": "Passif (écoute)", "value": "passif"}, {"label": "Actif (pings)", "value": "actif"}]),
                 html.Label("Vitesse du sous-marin", className="field-label"),
                 dcc.RadioItems(id="wf-speed", value=6, className="radio-seg amber-seg seg3", options=[
                     {"label": f"{v} nœuds", "value": v} for v in (0, 6, 12)]),
-                html.Label("Pings", className="field-label"),
-                dcc.RadioItems(id="wf-n", value=40, className="radio-seg amber-seg seg3", options=[
-                    {"label": str(v), "value": v} for v in (20, 40, 60)]),
+                html.Label("Bruit rayonné du sous-marin (passif)", className="field-label"),
+                dcc.RadioItems(id="wf-sl", value=145, className="radio-seg amber-seg seg3", options=[
+                    {"label": f"{v} dB", "value": v} for v in (130, 145, 160)]),
             ]),
             dcc.Loading(dcc.Graph(id="wf-graph", config={"displaylogo": False})),
             html.Div(id="wf-info", className="hint pad"),
@@ -1318,21 +1320,36 @@ app.clientside_callback(
 
 @app.callback(
     Output("wf-graph", "figure"), Output("wf-info", "children"),
-    Input("wf-speed", "value"), Input("wf-n", "value"), State("ping", "data"),
+    Input("wf-mode", "value"), Input("wf-speed", "value"), Input("wf-sl", "value"), State("ping", "data"),
 )
-def do_waterfall(speed, n, key):
+def do_waterfall(mode, speed, sl, key):
     res = PINGS.get(key) if key else None
     if res is None:
         return no_update, "Lancez d'abord un ping."
-    w = waterfall(res, n_pings=int(n or 40), speed_kn=float(speed or 0))
+    if mode == "passif":
+        w = passive_waterfall(res, speed_kn=float(speed or 0), sl_sub=float(sl or 145))
+        sub = w["truth"][0]
+        snr0 = sub["snr_db"][-1]
+        d0 = 10 ** (snr0 / 10) * w["sqrt_bt"]
+        cargos = ", ".join(f"{o['brg'][-1]:+.0f}°" for o in w["truth"][1:])
+        info = (f"{len(w['t'])} lignes, une toutes les {w['dt']:.0f} s ({w['t'][-1] / 60:.0f} min). Bande {w['f'] - w['B'] / 2:.0f}–"
+                f"{w['f'] + w['B'] / 2:.0f} Hz, intégration T = {w['T']:.0f} s, √(BT) = {w['sqrt_bt']:.0f}. "
+                f"Bruit ambiant dans un faisceau : {w['NLB']:.0f} dB (NL {w['NL']:.0f} dB/Hz, DI {w['DI']:.0f} dB). "
+                f"Sous-marin (SL {w['sl_sub']:.0f} dB, {sub['r'][-1] / 1000:.1f} km, relèvement {sub['brg'][-1]:+.0f}°) : "
+                f"RSB {snr0:+.0f} dB, soit d ≈ {d0:.1f} "
+                f"({'visible' if d0 > 3 else 'noyé dans le bruit'} ; il faut d ≳ 3). "
+                f"Deux cargos (SL ≈ {SL_CARGO:.0f} dB, hypothèse d'ordre de grandeur) à {cargos}. "
+                "Hypothèses : frégate immobile, pertes TL de la coupe du ping actuel (calculées à la fréquence active) "
+                "appliquées dans toutes les directions, antenne sans ambiguïté bâbord/tribord.")
+        return passive_waterfall_figure(w), info
+    w = waterfall(res, n_pings=40, speed_kn=float(speed or 0))
     sub = next((o for o in w["truth"] if o["kind"] == 1), None)
     if sub is not None:
         db = (sub["brg"][-1] - sub["brg"][0] + 180.0) % 360.0 - 180.0
         dr = sub["r"][-1] - sub["r"][0]
         info = (f"{len(w['t'])} pings, un toutes les {w['pri']:.0f} s (PRI = 2R/c + 1 s, portée {w['R'] / 1000:.1f} km), "
                 f"soit {w['t'][-1] / 60:.1f} min. Le sous-marin (cap {w['heading']:.0f}°, {w['speed_kn']:.0f} nœuds) "
-                f"tourne de {db:+.1f}° en relèvement et change de {dr:+.0f} m en distance pendant ce temps. "
-                f"Largeur d'un faisceau : {360 / len(w['beams']):.1f}°.")
+                f"tourne de {db:+.1f}° en relèvement et change de {dr:+.0f} m en distance pendant ce temps.")
     else:
         info = "Aucun écho du sous-marin sur ce ping (zone d'ombre) : seuls les leurres apparaissent."
     return waterfall_figure(w), info

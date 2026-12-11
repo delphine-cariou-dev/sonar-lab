@@ -228,6 +228,19 @@ se déplace de v·PRI entre deux lignes : sa composante perpendiculaire v⊥ fai
 verticale ; un banc dérive lentement et scintille. On juge sur la trace, pas sur un seul ping
 (intégration sur plusieurs pings, *track-before-detect*).
 """,
+    "waterfall_passif": r"""
+**Waterfall passif (BTR)** · équation du sonar passif et détecteur d'énergie
+
+$$
+\text{RSB} = SL - TL - (NL + 10\log_{10}B - DI)\qquad d = \text{RSB}_{\text{lin}}\,\sqrt{B\,T}
+$$
+
+SL : bruit rayonné par la source (dB re 1 µPa @ 1 m, dans la bande B) ; TL : pertes aller seulement (pas d'aller-retour,
+c'est le grand avantage du passif) ; NL : bruit ambiant (Wenz) ; DI : gain d'antenne. Chaque ligne intègre l'énergie
+pendant T : un bruit 30 fois plus faible que le bruit ambiant reste visible si √(BT) est grand (ici B = 500 Hz, T = 2 s,
+√(BT) ≈ 32). Le passif donne le relèvement, pas la distance : on l'estime par l'analyse du mouvement du but
+(TMA, *target motion analysis*) en suivant la trace pendant que le porteur manœuvre.
+""",
     "neyman_pearson": r"""
 **Décision : critère de Neyman-Pearson** · on fixe le taux de fausses alarmes toléré, puis on détecte le plus possible
 
@@ -341,7 +354,7 @@ pour que l'écho, bien plus faible que l'émission, reste audible sans saturer.
 TAB_EQ = {
     "signal": ("signal", "cfar"),
     "ppi": ("ppi", "signal", "cfar"),
-    "waterfall": ("waterfall", "cfar"),
+    "waterfall": ("waterfall_passif", "waterfall", "wenz"),
     "sas": ("sas", "interfero"),
     "budget": ("sonar_eq", "wenz", "albersheim"),
     "depth": ("tl", "absorption"),
