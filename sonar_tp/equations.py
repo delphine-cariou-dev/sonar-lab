@@ -37,6 +37,21 @@ $$
 
 Le vent U sert au bruit ambiant (courbes de Wenz) ; Hs sert à la perte de réflexion en surface.
 """,
+    "vent": r"""
+**Vent calculé à partir de la houle** (mer pleinement développée, spectre de Pierson-Moskowitz)
+
+$$
+H_s \approx 0{,}21\,\frac{U_{19,5}^2}{g} \quad\Longrightarrow\quad U = \sqrt{\frac{g\,H_s}{0{,}21}}
+\qquad (1\ \text{m/s} \approx 1{,}94\ \text{nœud})
+$$
+
+U : vent à 19,5 m au-dessus de la mer (m/s), g = 9,81 m/s², Hs : hauteur significative de la houle (Copernicus).
+Hypothèse forte : la mer est « pleinement développée », c'est-à-dire que le vent souffle depuis assez longtemps et sur
+une assez grande distance (fetch) pour que la houle soit à l'équilibre avec lui. Une houle venue de loin (mer du large
+sans vent local) donne donc un vent surestimé ; une mer qui se lève, un vent sous-estimé.
+Exemples : Hs = 1 m → U ≈ 7 m/s ; Hs = 3 m → U ≈ 12 m/s.
+Ce vent sert au bruit ambiant (courbes de Wenz) : plus de vent, plus de bruit de surface, surtout de quelques centaines de Hz à quelques dizaines de kHz.
+""",
     "longueur_houle": r"""
 **Profil de la houle (eau profonde)** : longueur d'onde à partir de la période Tp
 
@@ -340,7 +355,7 @@ TAB_EQ = {
     "ia": ("ia", "neyman_pearson", "sas", "interfero"),
 }
 LAYER_EQ = {"bathy": ("copernicus",), "T": ("copernicus",), "S": ("copernicus",), "c": ("mackenzie",),
-            "hs": ("copernicus", "houle")}
+            "hs": ("copernicus", "houle"), "wind": ("vent", "wenz")}
 
 
 def eq_box(*keys, title="📐 Équations de cette figure"):

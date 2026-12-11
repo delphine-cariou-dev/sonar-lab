@@ -24,6 +24,7 @@ LAYERS = {
     "S": dict(label="Salinité", unit="psu", cmap="haline"),
     "c": dict(label="Célérité", unit="m/s", cmap="tempo"),
     "hs": dict(label="Houle Hs", unit="m", cmap="amp"),
+    "wind": dict(label="Vent (calculé)", unit="m/s", cmap="speed"),
 }
 
 
