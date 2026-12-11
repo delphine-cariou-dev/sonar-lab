@@ -49,19 +49,6 @@ $$
 gisement = relèvement − cap de la frégate ; aspect = angle entre le cap du sous-marin et la ligne de visée
 (0° = dans l'axe, 90° = par le travers). Distances sur la sphère (rayon 6 371 km).
 """,
-    "phenomenes": r"""
-**Les phénomènes de propagation, et ce que l'appli en fait**
-
-| Phénomène | Ce que c'est | Dans l'appli |
-| --- | --- | --- |
-| Étalement géométrique (divergence) | L'énergie se répartit sur une surface de plus en plus grande : 20 log r (sphérique), 10 log r (cylindrique, guidée) | Compté par la densité de rayons dans chaque case |
-| Réfraction | Les rayons se courbent vers l'eau la plus lente (Snell-Descartes) | Tracé de rayons ; crée les zones d'ombre |
-| Absorption | L'eau transforme une part de l'énergie en chaleur, d'autant plus que la fréquence est haute | Francois-Garrison, α·r |
-| Réflexion | Rebond en direction miroir sur la surface ou le fond | Coefficients de Rayleigh (fond) et d'Eckart (surface) |
-| Diffusion | Énergie éparpillée par une surface rugueuse ; vers le sonar, c'est la réverbération | Perte au rebond (Eckart) ; réverbération dans le signal |
-| Diffraction | L'onde contourne un obstacle ou pénètre un peu dans une zone d'ombre | **Non modélisée** (limite des rayons) : la zone d'ombre est trop « franche » |
-| Interférences | Trajets qui arrivent ensemble s'ajoutent ou s'annulent (miroir de Lloyd) | **Pas dans TL** (somme incohérente) ; gérées dans l'estimation de profondeur |
-""",
     "rayons": r"""
 **Propagation : tracé de rayons** · phénomène : **réfraction** (équations de BELLHOP, intégration Runge-Kutta d'ordre 2)
 
@@ -83,6 +70,8 @@ $$
 $$
 
 H : poids du rayon (ouverture angulaire), |R|² : pertes à chaque rebond, α : absorption (dB/km).
+Ordres de grandeur de l'étalement : 20 log r (sphérique), 10 log r (cylindrique, son guidé). Somme incohérente :
+pas d'**interférences** dans TL (miroir de Lloyd), elles sont prises en compte dans l'estimation de profondeur.
 """,
     "absorption": r"""
 **Absorption : Francois & Garrison (1982)** · phénomène : **absorption** (relaxations chimiques + viscosité) · f en kHz, α en dB/km
@@ -96,7 +85,7 @@ $$
 ≈ 0,06 dB/km à 1 kHz, 0,5 dB/km à 7 kHz, 35 dB/km à 100 kHz.
 """,
     "interfaces": r"""
-**Rebonds** · phénomènes : **réflexion** (part renvoyée dans la direction miroir) et **diffusion** (part éparpillée par la rugosité, perdue pour le rayon)
+**Rebonds** · phénomènes : **réflexion** (part renvoyée dans la direction miroir) et **diffusion** (part éparpillée par la rugosité, perdue pour le rayon ; renvoyée vers le sonar, c'est la réverbération)
 
 Surface agitée (Kirchhoff/Eckart, σ = Hs/4) :
 
@@ -112,7 +101,8 @@ $$
 """,
     "ombre": r"""
 **Zone d'ombre** · conséquence de la **réfraction** : cases qu'aucun rayon n'atteint sans avoir touché le fond (lissage gaussien puis
-fermeture morphologique pour gommer les trous dus au nombre fini de rayons).
+fermeture morphologique pour gommer les trous dus au nombre fini de rayons). **Diffraction non modélisée** (limite
+des rayons) : en réalité un peu d'énergie pénètre dans l'ombre, ici elle est trop « franche ».
 """,
     "signal": r"""
 **Impulsions et filtre adapté** · CW : $s(t)=e^{2\pi j f_0 t}$ ; LFM (chirp) : $s(t)=e^{2\pi j (f_0 t + \frac{B}{2T}t^2)}$
