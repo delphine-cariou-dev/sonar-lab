@@ -260,6 +260,9 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
+    "speed": "Vitesse du sous-marin, le long de son cap. Un seul ping ne la voit pas (pas d'effet Doppler ici) ;\n"
+             "elle apparaît dans l'onglet Waterfall : plus il va vite, plus sa trace est oblique.\n"
+             "Changer la vitesse demande de relancer le ping.",
     "neyman": "Critère de Neyman-Pearson : on choisit d'abord le taux de fausses alarmes toléré (Pfa),\n"
               "puis le seuil η sur P(sous-marin) qui le respecte, ce qui maximise la détection.\n"
               "Pfa 5 % : seuil bas, on rate très peu de sous-marins mais plus de fausses alertes.\n"
