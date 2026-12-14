@@ -288,12 +288,15 @@ def default_scenario(env, max_pings=10):
 first_key = next(iter(SOURCES))
 env0 = get_env(first_key)
 SUB0, SHIP0 = default_scenario(env0)
-# Scénario de démonstration : sous-marin à 100 m (sous la thermocline en été), frégate à 4 km sur le même relèvement
+# Scénario de démonstration : sous-marin à 100 m (sous la thermocline en été), frégate à 11 km
+# (même relèvement que le scénario de base si possible, sinon le premier relèvement en eau navigable)
 SUB0["depth"] = float(min(100.0, max_depth_allowed(env0.bathy_at(SUB0["lat"], SUB0["lon"]))))
 _d, _b = range_bearing(SUB0["lat"], SUB0["lon"], SHIP0["lat"], SHIP0["lon"])
-_la, _lo = offset(SUB0["lat"], SUB0["lon"], 4000.0, _b)
-if env0.is_sea(_la, _lo) and env0.bathy_at(_la, _lo) > FRIGATE.fond_mini:
-    SHIP0 = dict(lat=_la, lon=_lo, heading=float((_b + 180) % 360))
+for _bb in [_b] + [(_b + k) % 360 for k in (45, -45, 90, -90, 135, -135, 180)]:
+    _la, _lo = offset(SUB0["lat"], SUB0["lon"], 11000.0, _bb)
+    if env0.is_sea(_la, _lo) and env0.bathy_at(_la, _lo) > FRIGATE.fond_mini:
+        SHIP0 = dict(lat=_la, lon=_lo, heading=float((_bb + 180) % 360))
+        break
 SUB0["speed"] = 6.0
 SPEEDS = (0, 6, 12, 20)      # nœuds
 
