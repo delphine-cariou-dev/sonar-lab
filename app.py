@@ -853,12 +853,14 @@ def _advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
                  f"(comptée à l'aller et au retour) mais baisse le bruit ambiant ; {f0:g} kHz est le meilleur bilan. "
                  "Comparaison : " + " · ".join(row(f) for f in shown) + ". "
                  "Hypothèses : faisceau de même ouverture quelle que soit la fréquence, réverbération non modélisée.")
-    bw = int(min(500 if towed else 1000, f0 * 1000 / 3) // 50 * 50)   # bande ≤ f0/3 (transducteur)
+    bw = int(min(5000, f0 * 1000 / 3) // 50 * 50)                     # la plus large possible : ≈ f0/3 (transducteur)
     tp_max = R / 1500.0 - 0.2
     tp = int(np.clip(0.8 * tp_max, 0.05, 1.0) * 1000 // 50 * 50) if tp_max > 0.06 else 50
     tilt = int(round(np.degrees(np.arctan2(z_sub - z_son, R))))
     lines += [
-        f"LFM, bande {bw} Hz : résolution c/2B ≈ {1500 / (2 * bw):.1f} m, bien plus fine que la coque.",
+        f"LFM, bande {bw} Hz (≈ f0/3, le maximum qu'un transducteur émet autour de {f0:g} kHz) : résolution "
+        f"c/2B ≈ {1500 / (2 * bw):.2f} m. La bande ne change pas la détection (le bruit reçu augmente comme B, "
+        "le gain du filtre adapté aussi) mais affine l'image : on prend la plus large possible.",
         f"Durée {tp} ms : le sous-marin est à {R / 1000:.2f} km ; il faut T < R/c − 0,2 s ≈ "
         f"{max(tp_max, 0) * 1000:.0f} ms pour qu'il ne tombe pas dans la zone aveugle. On prend 80 % (énergie "
         "maximale sans risque)." if tp_max > 0.06 else
