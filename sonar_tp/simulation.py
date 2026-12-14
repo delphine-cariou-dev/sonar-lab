@@ -82,7 +82,7 @@ def reaching_paths(env, ship, sub, p: PingParams):
     d'ombre de la source. Même tracé de rayons que le ping, sans la partie signal."""
     src = sonar_position(ship, p.tow)
     dist, brg = range_bearing(src["lat"], src["lon"], sub["lat"], sub["lon"])
-    rmax = max(dist * 1.25, dist + 2000.0, 4000.0)
+    rmax = dist + 500.0                       # inutile d'aller au-delà du sous-marin
     r_b, z_b, lat_s, lon_s = env.section(src["lat"], src["lon"], brg, rmax, n=700)
     z_b = np.maximum(z_b, 2.0)
     z, T, S = _ray_profile(env, src, r_b, z_b, lat_s, lon_s)

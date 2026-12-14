@@ -499,7 +499,7 @@ app.layout = html.Div(className="app", children=[
                     {"label": html.Span(["🔊 Son du ping (émission + échos)", tip("sound")]), "value": "on"}]),
                 html.Button("🎯  Réglages conseillés (poursuite)", id="advice-btn", className="chip",
                             style={"width": "100%", "marginTop": "10px"}),
-                html.Div(id="advice-msg", className="hint"),
+                dcc.Loading(html.Div(id="advice-msg", className="hint"), type="dot", color="#fbbf24"),
                 html.Button("▶  PING", id="ping-btn", className="ping-btn"),
                 html.Div(id="ping-msg", className="hint"),
                 html.Div(id="ping-audio", className="audio"),
@@ -765,6 +765,17 @@ def thermocline_base(z, c, zmax=400.0):
     prevent_initial_call=True,
 )
 def advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
+    """Réglages conseillés : en cas d'erreur, on l'affiche au lieu d'échouer en silence."""
+    try:
+        return _advise(n, sub, ship, source, kind, vds_depth, vds_tow)
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        return (no_update,) * 6 + (html.Div(f"⚠ Réglages conseillés : erreur {type(e).__name__} : {e}",
+                                            className="warn-line"),)
+
+
+def _advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
     """Réglages conseillés en POURSUITE (position du sous-marin supposée connue), d'après la physique de l'appli."""
     env = get_env(source)
     R = geometry(ship, sub)["dist"]
