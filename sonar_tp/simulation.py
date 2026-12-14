@@ -76,7 +76,8 @@ def _ray_profile(env, ship, r, zb, lat_s, lon_s):
 
 
 def reaching_paths(env, ship, sub, p: PingParams):
-    """Familles de trajets (n rebonds surface, n rebonds fond) qui atteignent le sous-marin, faisceau omnidirectionnel.
+    """Familles de trajets (ns rebonds surface, nb rebonds fond, intensité I) qui atteignent le sous-marin,
+    faisceau omnidirectionnel.
 
     Sert aux réglages conseillés : sans trajet sans rebond sur le fond (nb = 0), le sous-marin est dans la zone
     d'ombre de la source. Même tracé de rayons que le ping, sans la partie signal."""
@@ -90,7 +91,7 @@ def reaching_paths(env, ship, sub, p: PingParams):
     res = trace(z, T, S, r_b, z_b, z_src=z_src, f_hz=p.f0, hs=0.0, sediment=p.sediment, rmax=rmax,
                 tilt_deg=0.0, beam_fn=lambda th: np.ones_like(th), n_rays=p.n_rays, max_angle=25.0, max_groups=None,
                 target=(dist, sub["depth"]))
-    return {(g["ns"], g["nb"]) for g in res.target_groups}, dist
+    return [dict(ns=g["ns"], nb=g["nb"], I=g["I"]) for g in res.target_groups], dist
 
 
 def run_ping(env, ship, sub, p: PingParams, aspect_deg):

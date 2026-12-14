@@ -787,42 +787,48 @@ def _advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
     towed = kind == "remorque"
     lines = []
     new_vds = no_update
-    # 1. Le sous-marin est-il atteint sans rebond sur le fond ? (tracé de rayons de l'appli, faisceau large)
-    def no_bottom(z_src, tow):
-        fam, _ = reaching_paths(env, ship, sub, PingParams(sonar="remorque" if tow else "coque", z_src=z_src,
-                                                           tow=tow, n_rays=1201))
-        return sorted(f"{a}S{b}F" for a, b in fam if b == 0)
+    # 1. Énergie qui atteint le sous-marin SANS rebond sur le fond (trajets direct et réfléchi en surface),
+    #    calculée par le tracé de rayons de l'appli (faisceau large), pour la coque et pour chaque immersion du remorqué.
+    def direct_tl(z_src, tow):
+        groups, _ = reaching_paths(env, ship, sub, PingParams(sonar="remorque" if tow else "coque", z_src=z_src,
+                                                              tow=tow, n_rays=601))
+        E = sum(g["I"] for g in groups if g["nb"] == 0)
+        fam = sorted(f"{g['ns']}S{g['nb']}F" for g in groups if g["nb"] == 0)
+        return (-10 * np.log10(E) if E > 0 else np.inf), fam
     z_hull = FRIGATE.immersion_sonar
-    hull_ok = no_bottom(z_hull, 0.0)
+    tl_hull, fam_hull = direct_tl(z_hull, 0.0)
+    tow_len = float(vds_tow or 300)
+    z_max = int(min(300, max(zb - 20, 10)))
+    cands = sorted(set(list(range(20, z_max + 1, 20)) + [z_max]))
+    scan = {zv: direct_tl(zv, tow_len) for zv in cands}
+    finite = {zv: v for zv, v in scan.items() if np.isfinite(v[0])}
     couche = (f"la base de la thermocline est à ≈ {base:.0f} m" if base is not None
               else "pas de thermocline marquée (eau mélangée)")
     lines.append(f"Sous-marin à {z_sub:.0f} m, à {R / 1000:.2f} km ; {couche}.")
-    if hull_ok:
+    if finite:
+        # meilleure immersion = pertes minimales sur les trajets sans rebond sur le fond
+        best = min(finite, key=lambda zv: finite[zv][0])
+        tl_best, fam_best = finite[best]
+    if np.isfinite(tl_hull) and (not finite or tl_hull <= tl_best + 3.0):
         lines.append(f"Sonar de coque ({z_hull:.0f} m) : le sous-marin est atteint sans rebond sur le fond "
-                     f"(trajets {', '.join(hull_ok)}). Le sonar de coque convient.")
+                     f"(trajets {', '.join(fam_hull)}, TL ≈ {tl_hull:.0f} dB). Le sonar de coque convient.")
+        if towed and finite:
+            new_vds = best
+    elif finite:
+        why = (f"TL ≈ {tl_hull:.0f} dB, soit {tl_hull - tl_best:.0f} dB de plus" if np.isfinite(tl_hull)
+               else "aucun rayon n'atteint le sous-marin sans toucher le fond : zone d'ombre")
+        lines.append(f"⚠ Sonar de coque ({z_hull:.0f} m) : {why}. Les rayons se courbent vers l'eau lente.")
+        lines.append(f"Remorqué conseillé à {best} m : pertes minimales sans rebond sur le fond, TL ≈ {tl_best:.0f} dB "
+                     f"(trajets {', '.join(fam_best)}). Immersions testées de {cands[0]} à {cands[-1]} m."
+                     + ("" if towed else " Passez en « Remorqué » puis recliquez ici."))
         if towed:
-            new_vds = int(min(max(z_sub, 10), max(zb - 20, 10)) // 5 * 5)
+            new_vds = best
+        lines.append("Pertes sans rebond sur le fond selon l'immersion : " + " · ".join(
+            f"{zv} m : {scan[zv][0]:.0f} dB" if np.isfinite(scan[zv][0]) else f"{zv} m : ombre"
+            for zv in cands[::2] + ([best] if best not in cands[::2] else [])))
     else:
-        lines.append(f"⚠ Sonar de coque ({z_hull:.0f} m) : aucun rayon n'atteint le sous-marin sans toucher le fond. "
-                     "Les rayons se courbent vers l'eau lente et plongent : il est en zone d'ombre. "
-                     "Solution 1 : se rapprocher (refaire « Réglages conseillés » pour vérifier).")
-        z_max = int(min(300, max(zb - 20, 10)))
-        cands = sorted({int(v) // 5 * 5 for v in np.linspace(10, z_max, 8)} | {int(min(max(z_sub, 10), z_max)) // 5 * 5})
-        cands.sort(key=lambda v: abs(v - z_sub))           # on essaie d'abord près de l'immersion du sous-marin
-        found = None
-        for zv in cands:
-            fam = no_bottom(zv, float(vds_tow or 300))
-            if fam:
-                found = (zv, fam)
-                break
-        if found:
-            lines.append(f"Solution 2 : remorqué à {found[0]} m, le sous-marin est atteint sans rebond sur le fond "
-                         f"(trajets {', '.join(found[1])})." + ("" if towed else " Passez en « Remorqué » puis recliquez ici."))
-            if towed:
-                new_vds = found[0]
-        else:
-            lines.append(f"Aucune immersion du remorqué testée (10 à {z_max} m) n'atteint le sous-marin sans rebond sur le "
-                         "fond à cette distance : seuls des trajets par le fond, plus faibles, existent. Rapprochez-vous.")
+        lines.append(f"⚠ Ni le sonar de coque ni le remorqué (de {cands[0]} à {cands[-1]} m) n'atteignent le sous-marin "
+                     "sans rebond sur le fond à cette distance. Rapprochez-vous.")
     z_son = float(new_vds if new_vds is not no_update else (vds_depth or 100)) if towed else FRIGATE.immersion_sonar
     # impulsion
     bw = 500 if towed else 1000
