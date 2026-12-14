@@ -489,7 +489,7 @@ app.layout = html.Div(className="app", children=[
                     ]),
                     html.Div(id="bw-note", className="hint", style={"marginTop": "6px"}),
                     html.Label("Effets pris en compte", className="field-label"),
-                    dcc.Checklist(id="effects", value=[], className="checks", options=[
+                    dcc.Checklist(id="effects", value=["houle", "bruit"], className="checks", options=[
                         {"label": html.Span(["Houle (surface rugueuse, Hs local)", tip("houle")]), "value": "houle"},
                         {"label": html.Span(["Bruit ambiant (vent, trafic)", tip("bruit")]), "value": "bruit"},
                     ]),
