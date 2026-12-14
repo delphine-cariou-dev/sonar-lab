@@ -841,16 +841,18 @@ def _advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
     def merit(f_khz):
         alpha = float(absorption_francois_garrison(f_khz * 1000, Tm, Sm, zm))
         return -2 * alpha * R / 1000.0 - float(wenz_noise_db(f_khz * 1000, wind)[0]), alpha
-    all_f = (1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0)
-    gamme = (1.0, 1.5, 2.0, 3.0) if towed else (3.0, 5.0, 7.0, 10.0)
-    f_opt = max(all_f, key=lambda f: merit(f)[0])
-    f0 = max(gamme, key=lambda f: merit(f)[0])
+    grid = np.arange(0.5, 20.01, 0.5)                                 # kHz, pas de limite par type de sonar
+    f0 = float(grid[int(np.argmax([merit(f)[0] for f in grid]))])
     m0, a0 = merit(f0)
-    detail = " · ".join(f"{f:g} kHz : {merit(f)[0] - m0:+.0f} dB" for f in gamme)
-    lines.append(f"Fréquence {f0:g} kHz : à {R / 1000:.1f} km, meilleur compromis entre absorption (α ≈ {a0:.2f} dB/km, "
-                 f"comptée deux fois) et bruit ambiant (plus faible quand f monte). Gain relatif dans la gamme de ce "
-                 f"sonar : {detail}." + ("" if f_opt == f0 else
-                 f" Sans contrainte de sonar, l'optimum serait {f_opt:g} kHz."))
+    def row(f):
+        m, al = merit(f)
+        return (f"{f:g} kHz : absorption {2 * al * R / 1000:.0f} dB, bruit {float(wenz_noise_db(f * 1000, wind)[0]):.0f} dB/Hz, "
+                f"bilan {m - m0:+.0f} dB")
+    shown = sorted({1.0, 3.0, f0, 10.0})
+    lines.append(f"Fréquence conseillée {f0:g} kHz à {R / 1000:.1f} km. Monter en fréquence augmente l'absorption "
+                 f"(comptée à l'aller et au retour) mais baisse le bruit ambiant ; {f0:g} kHz est le meilleur bilan. "
+                 "Comparaison : " + " · ".join(row(f) for f in shown) + ". "
+                 "Hypothèses : faisceau de même ouverture quelle que soit la fréquence, réverbération non modélisée.")
     bw = int(min(500 if towed else 1000, f0 * 1000 / 3) // 50 * 50)   # bande ≤ f0/3 (transducteur)
     tp_max = R / 1500.0 - 0.2
     tp = int(np.clip(0.8 * tp_max, 0.05, 1.0) * 1000 // 50 * 50) if tp_max > 0.06 else 50
