@@ -757,7 +757,7 @@ def advise(n, sub, ship, source, kind, vds_depth):
     # sonar et profondeur du remorqué
     new_vds = no_update
     if base is not None and z_sub > base:
-        where = f"sous la thermocline (base ≈ {base:.0f} m)"
+        where = f"à {z_sub:.0f} m, sous la base de la thermocline (≈ {base:.0f} m)"
         if towed:
             new_vds = int(min(base + 20, max(zb - 20, 10), 500) // 5 * 5)
             lines.append(f"Remorqué à {new_vds} m : sous la thermocline, comme le sous-marin ({z_sub:.0f} m), "
@@ -766,12 +766,13 @@ def advise(n, sub, ship, source, kind, vds_depth):
             lines.append(f"⚠ Sous-marin {where} : un sonar de coque risque la zone d'ombre. Passez en "
                          "« Remorqué » puis recliquez ici pour régler sa profondeur.")
     elif base is not None:
-        lines.append(f"Sous-marin au-dessus de la thermocline (base ≈ {base:.0f} m) : un sonar proche de la "
-                     "surface convient.")
+        lines.append(f"Sous-marin à {z_sub:.0f} m, au-dessus de la base de la thermocline (≈ {base:.0f} m) : "
+                     "un sonar proche de la surface convient.")
         if towed:
             new_vds = int(max(min(z_sub, base - 10), 10) // 5 * 5)
     else:
-        lines.append("Pas de thermocline marquée (eau mélangée) : le sonar de coque suffit en général.")
+        lines.append(f"Sous-marin à {z_sub:.0f} m, pas de thermocline marquée (eau mélangée) : le sonar de coque "
+                     "suffit en général.")
     z_son = float(new_vds if new_vds is not no_update else (vds_depth or 100)) if towed else FRIGATE.immersion_sonar
     # impulsion
     bw = 500 if towed else 1000
