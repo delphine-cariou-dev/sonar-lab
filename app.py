@@ -40,7 +40,7 @@ from sonar_tp.figures import (LAYERS, compare_figure, grid_zoom_figure, ia2_patc
 from ml.infer2 import analyse as analyse2, checkpoint_inputs, sas_for_ping
 from ml.objects import CLASSES as IA_CLASSES, SUB as IA_SUB
 from sonar_tp.audio import make_audio, make_survey_audio
-from sonar_tp.simulation import PingParams, run_ping, sonar_position
+from sonar_tp.simulation import PingParams, reaching_paths, run_ping, sonar_position
 from sonar_tp.physics import sound_speed_mackenzie
 from sonar_tp.ship import FRIGATE, aspect_angle, offset, range_bearing
 from sonar_tp.submarine import SUB
@@ -740,10 +740,10 @@ def thermocline_base(z, c, zmax=400.0):
     Output("bwv", "value", allow_duplicate=True), Output("vds-depth", "value"), Output("advice-msg", "children"),
     Input("advice-btn", "n_clicks"),
     State("sub", "data"), State("ship", "data"), State("source", "value"), State("sonar-type", "value"),
-    State("vds-depth", "value"),
+    State("vds-depth", "value"), State("vds-tow", "value"),
     prevent_initial_call=True,
 )
-def advise(n, sub, ship, source, kind, vds_depth):
+def advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
     """Réglages conseillés en POURSUITE (position du sous-marin supposée connue), d'après la physique de l'appli."""
     env = get_env(source)
     R = geometry(ship, sub)["dist"]
@@ -754,25 +754,43 @@ def advise(n, sub, ship, source, kind, vds_depth):
     base = thermocline_base(np.asarray(z, float), np.asarray(c, float))
     towed = kind == "remorque"
     lines = []
-    # sonar et profondeur du remorqué
     new_vds = no_update
-    if base is not None and z_sub > base:
-        where = f"à {z_sub:.0f} m, sous la base de la thermocline (≈ {base:.0f} m)"
+    # 1. Le sous-marin est-il atteint sans rebond sur le fond ? (tracé de rayons de l'appli, faisceau large)
+    def no_bottom(z_src, tow):
+        fam, _ = reaching_paths(env, ship, sub, PingParams(sonar="remorque" if tow else "coque", z_src=z_src,
+                                                           tow=tow, n_rays=1201))
+        return sorted(f"{a}S{b}F" for a, b in fam if b == 0)
+    z_hull = FRIGATE.immersion_sonar
+    hull_ok = no_bottom(z_hull, 0.0)
+    couche = (f"la base de la thermocline est à ≈ {base:.0f} m" if base is not None
+              else "pas de thermocline marquée (eau mélangée)")
+    lines.append(f"Sous-marin à {z_sub:.0f} m, à {R / 1000:.2f} km ; {couche}.")
+    if hull_ok:
+        lines.append(f"Sonar de coque ({z_hull:.0f} m) : le sous-marin est atteint sans rebond sur le fond "
+                     f"(trajets {', '.join(hull_ok)}). Le sonar de coque convient.")
         if towed:
-            new_vds = int(min(base + 20, max(zb - 20, 10), 500) // 5 * 5)
-            lines.append(f"Remorqué à {new_vds} m : sous la thermocline, comme le sous-marin ({z_sub:.0f} m), "
-                         "pour éviter la zone d'ombre.")
-        else:
-            lines.append(f"⚠ Sous-marin {where} : un sonar de coque risque la zone d'ombre. Passez en "
-                         "« Remorqué » puis recliquez ici pour régler sa profondeur.")
-    elif base is not None:
-        lines.append(f"Sous-marin à {z_sub:.0f} m, au-dessus de la base de la thermocline (≈ {base:.0f} m) : "
-                     "un sonar proche de la surface convient.")
-        if towed:
-            new_vds = int(max(min(z_sub, base - 10), 10) // 5 * 5)
+            new_vds = int(min(max(z_sub, 10), max(zb - 20, 10)) // 5 * 5)
     else:
-        lines.append(f"Sous-marin à {z_sub:.0f} m, pas de thermocline marquée (eau mélangée) : le sonar de coque "
-                     "suffit en général.")
+        lines.append(f"⚠ Sonar de coque ({z_hull:.0f} m) : aucun rayon n'atteint le sous-marin sans toucher le fond. "
+                     "Les rayons se courbent vers l'eau lente et plongent : il est en zone d'ombre. "
+                     "Solution 1 : se rapprocher (refaire « Réglages conseillés » pour vérifier).")
+        z_max = int(min(300, max(zb - 20, 10)))
+        cands = sorted({int(v) // 5 * 5 for v in np.linspace(10, z_max, 8)} | {int(min(max(z_sub, 10), z_max)) // 5 * 5})
+        cands.sort(key=lambda v: abs(v - z_sub))           # on essaie d'abord près de l'immersion du sous-marin
+        found = None
+        for zv in cands:
+            fam = no_bottom(zv, float(vds_tow or 300))
+            if fam:
+                found = (zv, fam)
+                break
+        if found:
+            lines.append(f"Solution 2 : remorqué à {found[0]} m, le sous-marin est atteint sans rebond sur le fond "
+                         f"(trajets {', '.join(found[1])})." + ("" if towed else " Passez en « Remorqué » puis recliquez ici."))
+            if towed:
+                new_vds = found[0]
+        else:
+            lines.append(f"Aucune immersion du remorqué testée (10 à {z_max} m) n'atteint le sous-marin sans rebond sur le "
+                         "fond à cette distance : seuls des trajets par le fond, plus faibles, existent. Rapprochez-vous.")
     z_son = float(new_vds if new_vds is not no_update else (vds_depth or 100)) if towed else FRIGATE.immersion_sonar
     # impulsion
     bw = 500 if towed else 1000

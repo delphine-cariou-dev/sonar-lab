@@ -49,7 +49,7 @@ def _fine_profile(z_prof, c_prof, zmax, dz=1.0):
 
 
 def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
-          rmax, tilt_deg=0.0, beam_fn=None, n_rays=1201, max_angle=85.0,
+          rmax, tilt_deg=0.0, beam_fn=None, n_rays=1201, max_angle=85.0, max_groups=8,
           isovelocity=False, absorption=True, eta_surface=0.5,
           target=None, nr=420, nz=220, n_plot=45, seed=0):
     """Trace un éventail de rayons et calcule le champ de TL.
@@ -262,7 +262,7 @@ def trace(z_prof, T_prof, S_prof, r_b, z_b, z_src, f_hz, hs, sediment,
                                    theta0=float(theta0[k_r]), path=(path_r, path_z)))
             groups.sort(key=lambda d: -d["I"])
             I_t = sum(g["I"] for g in groups)
-            groups = groups[:8]
+            groups = groups[:max_groups]
 
     def cat(d):
         return {k: (np.concatenate(v) if v else np.array([])) for k, v in d.items()}

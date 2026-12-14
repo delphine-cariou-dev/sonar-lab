@@ -181,3 +181,4 @@ def albersheim_snr_db(pd=0.5, pfa=1e-4, n=1):
     A = np.log(0.62 / pfa)
     B = np.log(pd / (1 - pd))
     return -5 * np.log10(n) + (6.2 + 4.54 / np.sqrt(n + 0.44)) * np.log10(A + 0.12 * A * B + 1.7 * B)
+
