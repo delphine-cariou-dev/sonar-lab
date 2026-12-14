@@ -569,7 +569,7 @@ app.layout = html.Div(className="app", children=[
                 eq_box("rayons", "tl", "absorption", "interfaces", "ombre"),
             ]),
             html.Div(id="results", className="panel", children=[
-                dcc.Tabs(id="res-tab", value="signal", className="tabs", children=[
+                dcc.Tabs(id="res-tab", value="budget", className="tabs", children=[
                     dcc.Tab(label="Signal reçu", value="signal", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Écran PPI", value="ppi", className="tab", selected_className="tab--sel"),
                     dcc.Tab(label="Waterfall", value="waterfall", className="tab", selected_className="tab--sel"),
@@ -871,7 +871,7 @@ def do_ping(n, f0, sl, pulse, tp, bw, tilt, bwv, effects, sub, ship, source,
     warn = (f"⚠ Sous-marin dans la zone aveugle : {geo['dist'] / 1000:.2f} km < {r_blind / 1000:.2f} km "
             f"(c·(T + 0,2 s) avec T = {p.Tp * 1000:.0f} ms). Raccourcissez l'impulsion."
             if geo["dist"] < r_blind else "")
-    return store_ping(res), warn, audio, "sas"        # affiche l'image SAS après chaque ping
+    return store_ping(res), warn, audio, "budget"     # affiche le bilan sonar (équation du sonar) après chaque ping
 
 
 @app.callback(
