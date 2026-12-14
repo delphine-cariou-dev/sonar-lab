@@ -309,8 +309,8 @@ def _demo_sub(env, ship, sub, dist=11000.0, depth=100.0):
 
 
 SUB0, SHIP0 = _demo_sub(env0, SHIP0, SUB0)
-SUB0["speed"] = 6.0
-SPEEDS = (0, 6, 12, 20)      # nœuds
+SUB0["speed"] = 20.0
+SPEEDS = (20,)               # nœuds (vitesse unique : trace bien visible sur le waterfall)
 
 app = Dash(__name__, title="Ping & Seek · cache-cache sous la thermocline", update_title=None,
            suppress_callback_exceptions=True)   # contrôles créés à la volée (onglet Waterfall)
