@@ -153,6 +153,14 @@ $$
 $$
 DI = 10\log_{10}\frac{41\,253}{\theta_h\,\theta_v},\qquad TS = 10 + 15\,|\sin(\text{aspect})|
 $$
+
+$$
+NL = NL_{\text{Wenz}}(f) + 10\log_{10}B,\qquad DT = DT_{\text{Albersheim}} - 10\log_{10}(B\,T)
+$$
+
+SL : niveau source ; TL : pertes aller (comptées deux fois, aller-retour) ; TS : index de cible ; NL : bruit ambiant
+dans la bande ; DI : gain d'antenne ; DT : seuil de détection, abaissé par le gain du filtre adapté.
+SE > 0 : détection (Pd ≥ 50 % pour Pfa = 10⁻⁶).
 """,
     "wenz": r"""
 **Bruit ambiant : courbes de Wenz** (forme de Coates, 1990) · f en kHz, U en m/s

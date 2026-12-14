@@ -754,12 +754,18 @@ def ping_budget_figure(res):
         increasing=dict(marker=dict(color=C["lime"])), decreasing=dict(marker=dict(color=C["rose"])),
         totals=dict(marker=dict(color=C["cyan"])), hoverinfo="skip"))
     if "NL_B" in b:
-        fig.add_hline(y=b["NL_B"], line=dict(color=C["amber"], dash="dash"),
-                      annotation_text=f"bruit dans la bande (NL+10logB−DI) {b['NL_B']:.1f} dB",
-                      annotation_position="top left", annotation_font=dict(color=C["amber"], size=11))
+        fig.add_hline(y=b["NL_B"], line=dict(color=C["amber"], dash="dot"),
+                      annotation_text=f"bruit dans le faisceau NL − DI : {b['NL_B']:.1f} dB",
+                      annotation_position="bottom left", annotation_font=dict(color=C["amber"], size=11))
+        thr = b["NL_B"] + b["DT"] - b["gain"]
+        fig.add_hline(y=thr, line=dict(color=C["rose"], dash="dash", width=2),
+                      annotation_text=f"seuil de détection NL − DI + DT : {thr:.1f} dB  (SE = EL − seuil)",
+                      annotation_position="top left", annotation_font=dict(color=C["rose"], size=11))
     fig.update_layout(title=dict(text="Bilan sonar (dB re 1 µPa)", x=0.01, font=dict(size=13)),
                       showlegend=False)
-    fig.update_yaxes(range=[0, b["SL"] * 1.12], title="dB")
+    lo = min(0.0, (b["NL_B"] + b["DT"] - b["gain"] - 10) if "NL_B" in b else 0.0,
+             (b["EL"] - 10) if np.isfinite(b["EL"]) else 0.0)
+    fig.update_yaxes(range=[lo, b["SL"] * 1.12], title="dB")
     _style(fig, height=400, margin=dict(l=55, r=15, t=36, b=50))
     return fig
 

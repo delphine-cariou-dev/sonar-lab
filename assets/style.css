@@ -358,3 +358,14 @@ input[type="radio"] { accent-color: var(--cyan); }
 .eq-item th, .eq-item td { border-bottom: 1px solid rgba(148,163,184,0.2); padding: 4px 8px; text-align: left;
   vertical-align: top; }
 .eq-item th { color: #fbbf24; font-weight: 600; }
+
+/* Bilan sonar : équation du sonar en tête d'onglet */
+.se-banner { border-left: 4px solid #64748b; background: rgba(15,23,42,0.6); padding: 10px 14px; margin: 6px 0 10px;
+             border-radius: 6px; }
+.se-banner.good { border-left-color: #a3e635; }
+.se-banner.bad { border-left-color: #fb7185; }
+.se-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #fbbf24; }
+.se-eq { font-size: 20px; font-weight: 600; margin: 4px 0; font-family: "Cambria Math", Georgia, serif; }
+.se-num { font-size: 15px; font-family: ui-monospace, Consolas, monospace; margin-bottom: 4px; }
+.se-verdict { font-weight: 600; margin-bottom: 4px; }
+.se-row td { border-top: 2px solid #fbbf24; }

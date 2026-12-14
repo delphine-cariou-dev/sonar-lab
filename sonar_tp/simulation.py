@@ -157,14 +157,15 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     lvl_y = to_db(P_y + 10 ** (floor / 10))
 
     # Détection
-    snr = dict()
+    # Bilan théorique (équation du sonar), calculé même si le bruit n'est pas ajouté au signal
+    NL_B = NL_spec + 10 * np.log10(B_eff) - DI
+    gain = 10 * np.log10(max(B_eff * p.Tp, 1.0))
+    DT = float(albersheim_snr_db(0.5, 1e-6))   # même Pfa que le seuil CFAR
+    snr = dict(NL_B=NL_B, gain=gain, DT=DT)
+    if np.isfinite(EL):
+        snr.update(snr_in=EL - NL_B, snr_out=EL - NL_B + gain, SE=EL - NL_B + gain - DT)
     det = []
     if p.bruit and np.isfinite(EL):
-        NL_B = NL_spec + 10 * np.log10(B_eff) - DI
-        gain = 10 * np.log10(max(B_eff * p.Tp, 1.0))
-        DT = float(albersheim_snr_db(0.5, 1e-6))   # même Pfa que le seuil CFAR
-        snr = dict(NL_B=NL_B, snr_in=EL - NL_B, gain=gain, snr_out=EL - NL_B + gain, DT=DT,
-                   SE=EL - NL_B + gain - DT)
         # fenêtres d'entraînement larges (1 s) et garde couvrant l'étalement des trajets multiples,
         # pour que les échos multitrajets ne masquent pas la cible ; Pfa = 1e-6
         thr = ca_cfar(P_y, n_train=int(1.0 * fs), n_guard=int((p.Tp + 0.3) * fs), pfa=1e-6)

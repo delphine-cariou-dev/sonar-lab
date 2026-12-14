@@ -918,11 +918,11 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
         html.Span([f"TL {b['TL']:.1f} dB", tip("TL")]), html.Span([f"TS {b['TS']:.1f} dB", tip("TS")]),
         html.Span([f"EL {b['EL']:.1f} dB", tip("EL")]),
     ]
-    if not ideal:
+    if "SE" in b:
         chips += [html.Span([f"RSB sortie {b['snr_out']:.1f} dB", tip("SNR")]),
                   html.Span([f"excès de signal {b['SE']:+.1f} dB", tip("SE")])]
-    else:
-        chips += [html.Span("cas idéal : pas de bruit")]
+    if ideal:
+        chips += [html.Span("bruit non ajouté au signal (bilan théorique)")]
     if not ideal and res.get("detected") and res.get("range_error") is not None:
         err = res["range_error"]
         direct = any(g["ns"] == 0 and g["nb"] == 0 for g in res["eigen"])
@@ -933,25 +933,46 @@ def _render_ping(key, sub, ship, source, view, tab, zoom="full", ref_key=None, s
                        *[html.Div("⚠ " + w, className="warn-line") for w in res.get("warnings", [])]])
 
     if tab == "budget":
-        rows = [("Niveau source SL", f"{b['SL']:.0f} dB re 1 µPa @ 1 m"),
-                ("Pertes aller TL", f"{b['TL']:.1f} dB"),
-                ("Index de cible TS", f"{b['TS']:.1f} dB (aspect {res['geo']['aspect']:.0f}°)"),
-                ("Niveau d'écho EL = SL − 2TL + TS", f"{b['EL']:.1f} dB re 1 µPa"),
-                ("Bande effective", f"{b['B_eff']:.0f} Hz"),
-                ("Bruit ambiant NL (densité)", f"{b['NL_spec']:.1f} dB re 1 µPa²/Hz (vent {b['wind']:.1f} m/s)"),
-                ("Indice de directivité DI", f"{b['DI']:.1f} dB")]
-        if not ideal:
-            rows += [("Bruit dans la bande NL + 10 log B − DI", f"{b['NL_B']:.1f} dB"),
-                     ("RSB en entrée", f"{b['snr_in']:.1f} dB"),
-                     ("Gain de traitement 10 log(B·T)", f"{b['gain']:.1f} dB"),
-                     ("Seuil de détection (Pd 50 %, Pfa 1e-6)", f"{b['DT']:.1f} dB"),
-                     ("Excès de signal SE", f"{b['SE']:+.1f} dB")]
-        table = html.Table(className="table", children=[html.Tr([html.Td(a), html.Td(v)]) for a, v in rows])
-        body = html.Div(className="row", children=[
+        NL_band = b["NL_spec"] + 10 * np.log10(b["B_eff"])          # bruit ambiant dans la bande
+        DT_eq = b["DT"] - b["gain"]                                  # seuil ramené avant filtre adapté
+        if "SE" in b:
+            ok = b["SE"] > 0
+            num = (f"SE = {b['SL']:.0f} − 2×{b['TL']:.1f} + {b['TS']:.1f} − ({NL_band:.1f} − {b['DI']:.1f}) "
+                   f"− ({b['DT']:.1f} − {b['gain']:.1f}) = {b['SE']:+.1f} dB")
+            verdict_se = ("✅ SE > 0 : l'écho dépasse le seuil, le sous-marin est détectable (Pd ≥ 50 %)." if ok else
+                          "❌ SE < 0 : l'écho reste sous le seuil, le sous-marin n'est pas détectable.")
+        else:
+            ok, num = False, "SE = −∞"
+            verdict_se = "❌ Aucun rayon n'atteint le sous-marin (zone d'ombre) : pas d'écho, TL infini."
+        se_banner = html.Div(className=f"se-banner {'good' if ok else 'bad'}", children=[
+            html.Div("Équation du sonar actif (en dB)", className="se-title"),
+            html.Div("SE = SL − 2·TL + TS − (NL − DI) − DT", className="se-eq"),
+            html.Div(num, className="se-num"),
+            html.Div(verdict_se, className="se-verdict"),
+            html.Div("NL : bruit ambiant dans la bande (densité de Wenz + 10·log B). DT : seuil de détection après "
+                     "filtre adapté = seuil d'Albersheim − gain de traitement 10·log(B·T).", className="hint"),
+        ])
+        rows = [("SL · niveau source", f"{b['SL']:.0f} dB re 1 µPa @ 1 m"),
+                ("TL · pertes aller (×2 : aller-retour)", f"{b['TL']:.1f} dB"),
+                ("TS · index de cible", f"{b['TS']:.1f} dB (aspect {res['geo']['aspect']:.0f}°)"),
+                ("EL = SL − 2TL + TS · niveau d'écho", f"{b['EL']:.1f} dB re 1 µPa"),
+                ("NL · bruit ambiant dans la bande", f"{NL_band:.1f} dB ({b['NL_spec']:.1f} dB/Hz, vent "
+                                                     f"{b['wind']:.1f} m/s, B {b['B_eff']:.0f} Hz)"),
+                ("DI · indice de directivité", f"{b['DI']:.1f} dB"),
+                ("NL − DI · bruit dans le faisceau", f"{b['NL_B']:.1f} dB"),
+                ("Gain de traitement 10 log(B·T)", f"{b['gain']:.1f} dB"),
+                ("Seuil d'Albersheim (Pd 50 %, Pfa 1e-6)", f"{b['DT']:.1f} dB"),
+                ("DT = Albersheim − gain", f"{DT_eq:+.1f} dB")]
+        rows_html = [html.Tr([html.Td(a_), html.Td(v)]) for a_, v in rows]
+        rows_html.append(html.Tr(className="se-row", children=[
+            html.Td(html.B("SE · excès de signal")),
+            html.Td(html.B(f"{b['SE']:+.1f} dB" if "SE" in b else "−∞ (pas d'écho)"))]))
+        table = html.Table(className="table", children=rows_html)
+        body = html.Div(children=[se_banner, html.Div(className="row", children=[
             html.Div(className="grow", children=[dcc.Graph(figure=ping_budget_figure(res),
                                                            config={"displaylogo": False})]),
             html.Div(className="side", children=[table]),
-        ])
+        ])])
     elif tab == "ppi":
         if "ppi2" not in res:
             out = {}
