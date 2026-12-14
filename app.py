@@ -41,7 +41,7 @@ from ml.infer2 import analyse as analyse2, checkpoint_inputs, sas_for_ping
 from ml.objects import CLASSES as IA_CLASSES, SUB as IA_SUB
 from sonar_tp.audio import make_audio, make_survey_audio
 from sonar_tp.simulation import PingParams, reaching_paths, run_ping, sonar_position
-from sonar_tp.physics import sound_speed_mackenzie
+from sonar_tp.physics import absorption_francois_garrison, sound_speed_mackenzie, wenz_noise_db, wind_from_hs
 from sonar_tp.ship import FRIGATE, aspect_angle, offset, range_bearing
 from sonar_tp.submarine import SUB
 
@@ -756,6 +756,7 @@ def thermocline_base(z, c, zmax=400.0):
 
 
 @app.callback(
+    Output("f0", "value", allow_duplicate=True),
     Output("pulse", "value", allow_duplicate=True), Output("tp", "value", allow_duplicate=True),
     Output("bw", "value", allow_duplicate=True), Output("tilt", "value"),
     Output("bwv", "value", allow_duplicate=True), Output("vds-depth", "value"), Output("advice-msg", "children"),
@@ -771,7 +772,7 @@ def advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
     except Exception as e:  # noqa: BLE001
         import traceback
         traceback.print_exc()
-        return (no_update,) * 6 + (html.Div(f"⚠ Réglages conseillés : erreur {type(e).__name__} : {e}",
+        return (no_update,) * 7 + (html.Div(f"⚠ Réglages conseillés : erreur {type(e).__name__} : {e}",
                                             className="warn-line"),)
 
 
@@ -831,7 +832,26 @@ def _advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
                      "sans rebond sur le fond à cette distance. Rapprochez-vous.")
     z_son = float(new_vds if new_vds is not no_update else (vds_depth or 100)) if towed else FRIGATE.immersion_sonar
     # impulsion
-    bw = 500 if towed else 1000
+    # 2. Fréquence : compromis absorption (monte avec f, compte 2 fois sur l'aller-retour) / bruit ambiant
+    #    (descend avec f, Wenz). Faisceau supposé fixe en degrés : seul ce compromis compte ici.
+    zm = 0.5 * (z_sub + (float(new_vds) if (towed and new_vds is not no_update) else
+                         (float(vds_depth or 100) if towed else FRIGATE.immersion_sonar)))
+    Tm, Sm = float(np.interp(zm, z, T)), float(np.interp(zm, z, S))
+    wind = float(wind_from_hs(env.hs_at(sub["lat"], sub["lon"])))
+    def merit(f_khz):
+        alpha = float(absorption_francois_garrison(f_khz * 1000, Tm, Sm, zm))
+        return -2 * alpha * R / 1000.0 - float(wenz_noise_db(f_khz * 1000, wind)[0]), alpha
+    all_f = (1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0)
+    gamme = (1.0, 1.5, 2.0, 3.0) if towed else (3.0, 5.0, 7.0, 10.0)
+    f_opt = max(all_f, key=lambda f: merit(f)[0])
+    f0 = max(gamme, key=lambda f: merit(f)[0])
+    m0, a0 = merit(f0)
+    detail = " · ".join(f"{f:g} kHz : {merit(f)[0] - m0:+.0f} dB" for f in gamme)
+    lines.append(f"Fréquence {f0:g} kHz : à {R / 1000:.1f} km, meilleur compromis entre absorption (α ≈ {a0:.2f} dB/km, "
+                 f"comptée deux fois) et bruit ambiant (plus faible quand f monte). Gain relatif dans la gamme de ce "
+                 f"sonar : {detail}." + ("" if f_opt == f0 else
+                 f" Sans contrainte de sonar, l'optimum serait {f_opt:g} kHz."))
+    bw = int(min(500 if towed else 1000, f0 * 1000 / 3) // 50 * 50)   # bande ≤ f0/3 (transducteur)
     tp_max = R / 1500.0 - 0.2
     tp = int(np.clip(0.8 * tp_max, 0.05, 1.0) * 1000 // 50 * 50) if tp_max > 0.06 else 50
     tilt = int(round(np.degrees(np.arctan2(z_sub - z_son, R))))
@@ -847,7 +867,7 @@ def _advise(n, sub, ship, source, kind, vds_depth, vds_tow=300):
         "Mode poursuite : on suppose la position du sous-marin connue. En veille, on garderait une ouverture "
         "large (20-30°) et un site proche de 0°.",
     ]
-    return ("LFM", tp, bw, tilt, 12, new_vds,
+    return (f0, "LFM", tp, bw, tilt, 12, new_vds,
             html.Ul([html.Li(t) for t in lines], style={"paddingLeft": "18px", "margin": "6px 0"}))
 
 
