@@ -21,3 +21,6 @@ Thumbs.db
 .vscode/
 .idea/
 data/*.png
+data/ml*/
+data/litto3d/
+data/mines/

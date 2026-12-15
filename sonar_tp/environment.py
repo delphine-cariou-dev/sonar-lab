@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
-from .physics import sound_speed_mackenzie
+from .physics import sound_speed_mackenzie, wind_from_hs
 
 M_PER_DEG = 111_195.0
 
@@ -101,6 +101,8 @@ class Environment:
             return self.bathy
         if name == "hs":
             return np.where(np.isnan(self.bathy), np.nan, self.hs)
+        if name == "wind":       # vent déduit de la houle (pas une donnée Copernicus)
+            return np.where(np.isnan(self.bathy), np.nan, wind_from_hs(self.hs))
         k = int(np.argmin(np.abs(self.depth - depth_m)))
         field_ = {"T": self.T, "S": self.S, "c": self.c}[name][k]
         # masque sous le fond

@@ -255,3 +255,117 @@ input[type="radio"] { accent-color: var(--cyan); }
 /* Libellés des cases et boutons radio : toujours lisibles */
 .checks label, .radio-list label { color: var(--text); }
 .radio-list label:has(input:checked) { color: var(--cyan); }
+
+/* ---------- Détection IA ---------- */
+.ia-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ia-title { font-size: 12.5px; color: var(--text); margin-bottom: 4px; display: flex; align-items: center; }
+.ia-btn {
+  width: 100%; margin-top: 8px; padding: 10px; border-radius: 12px; cursor: pointer; font-weight: 700;
+  letter-spacing: 0.08em; font-size: 14px; color: #0b1020; border: none;
+  background: linear-gradient(180deg, #a5f3fc, #22d3ee);
+}
+.ia-btn:hover { box-shadow: 0 0 18px rgba(34,211,238,0.45); }
+.ia-cards { display: grid; grid-template-columns: 1.2fr 1.2fr 1fr; gap: 10px; padding: 10px; }
+@media (max-width: 1300px) { .ia-cards { grid-template-columns: 1fr; } }
+.ia-verdict { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: rgba(15,26,46,0.6); }
+.ia-prob { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ia-prob.good { color: var(--lime); } .ia-prob.bad { color: #fb7185; }
+.ia-text { font-size: 13px; color: var(--text); margin-top: 4px; }
+.ia-text.small { font-size: 12px; color: var(--muted); }
+.gauge { position: relative; height: 8px; border-radius: 999px; background: rgba(148,163,184,0.15); margin-top: 6px; }
+.gauge-fill { height: 100%; border-radius: 999px; }
+.gauge-fill.good { background: var(--lime); } .gauge-fill.bad { background: #fb7185; }
+.gauge-thr { position: absolute; top: -3px; width: 2px; height: 14px; background: white; }
+.ia-ood { grid-column: 1 / -1; border: 1px solid rgba(251,191,36,0.5); background: rgba(251,191,36,0.08);
+  color: var(--amber); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+
+/* Calcul en cours : zone de résultats grisée + message */
+#work-area { position: relative; }
+#work-area.busy > .panel { opacity: 0.25; filter: grayscale(0.6); pointer-events: none; transition: opacity 0.15s; }
+.busy-msg { display: none; }
+#work-area.busy .busy-msg {
+  display: flex; align-items: center; gap: 12px; position: absolute; top: 90px; left: 50%;
+  transform: translateX(-50%); z-index: 20; padding: 14px 22px; border-radius: 12px;
+  background: rgba(15,26,46,0.95); border: 1px solid rgba(251,191,36,0.6); color: #fde68a; font-size: 14px;
+  box-shadow: 0 0 30px rgba(251,191,36,0.25);
+}
+#work-area.busy .busy-msg::before {
+  content: ""; width: 18px; height: 18px; border-radius: 50%; border: 3px solid rgba(251,191,36,0.3);
+  border-top-color: #fbbf24; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+/* Champ affiché, au-dessus de la carte */
+.map-layer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.field-label.inline { margin: 0; }
+
+/* Équations à côté des figures */
+.eq-box { margin: 8px 10px 10px; padding: 10px 14px; border: 1px solid rgba(148,163,184,0.25);
+  border-left: 3px solid #fbbf24; border-radius: 8px; background: rgba(15,23,42,0.6);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 4px 22px; }
+.eq-title { grid-column: 1 / -1; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #fbbf24; }
+.eq-item { font-size: 12.5px; color: #cbd5e1; }
+.eq-item p { margin: 4px 0; }
+.eq-item mjx-container { font-size: 105% !important; }
+
+/* Bascule de mode (lutte anti-sous-marine / chasse aux mines) dans l'en-tête */
+.mode-switch { margin-left: auto; margin-right: 16px; }
+.mode-switch label { padding: 6px 14px; }
+
+/* Boutons segmentés : pas de overflow:hidden (il coupait les infobulles), coins arrondis sur les bords */
+.radio-seg { overflow: visible; }
+.radio-seg label:first-child { border-radius: 9px 0 0 9px; }
+.radio-seg label:last-child { border-radius: 0 9px 9px 0; }
+.radio-seg.seg3 { grid-template-columns: repeat(3, 1fr); }
+.radio-seg.seg3 label { padding: 8px 2px; }
+/* Infobulles de la colonne de gauche : au-dessus de tout, sans sortir de l'écran à gauche */
+.sidebar .tip:hover::after { left: -60px; width: 300px; z-index: 5000; }
+
+/* Chasse aux mines : étapes */
+.mcm-flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 6px; font-size: 13px;
+  color: var(--muted); }
+.mcm-flow span:nth-child(odd) { padding: 4px 10px; border: 1px solid rgba(251,191,36,0.35); border-radius: 999px;
+  color: var(--amber); }
+.mcm-step { display: flex; gap: 12px; align-items: flex-start; margin: 22px 6px 6px; padding-top: 14px;
+  border-top: 1px solid var(--border); }
+.mcm-num { flex: none; min-width: 34px; height: 34px; padding: 0 6px; border-radius: 17px; display: flex;
+  align-items: center; justify-content: center; background: rgba(251,191,36,0.14); color: var(--amber);
+  font-weight: 700; font-size: 15px; }
+.mcm-step-title { font-weight: 600; font-size: 15px; color: #e2e8f0; margin-bottom: 3px; }
+.mcm-step .hint { line-height: 1.5; }
+
+/* Encadrés d'équations : jamais plus larges que leur colonne (colonne de gauche étroite) */
+.eq-box { min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; }
+.eq-item { min-width: 0; overflow-wrap: anywhere; }
+.eq-item mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.sidebar .eq-box { margin: 8px 0; padding: 8px 10px; grid-template-columns: 1fr !important; }
+.sidebar .eq-item mjx-container { font-size: 95% !important; }
+.eq-box { grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); }
+
+/* Données utilisées par l'IA : cadre cyan */
+.ia-inputs { margin: 12px 6px; padding: 10px 12px; border: 2px solid var(--cyan); border-radius: 12px;
+  background: rgba(34,211,238,0.05); }
+.ia-inputs-title { color: var(--cyan); font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+.ia-depth { font-size: 13px; color: #e2e8f0; padding: 6px 4px 2px; }
+
+/* Champs numériques à deux colonnes : place pour 4 chiffres entre les boutons − et + */
+.grid2 input[type="number"] { padding: 7px 4px; font-size: 13px; text-align: center; min-width: 0; }
+
+.field:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Encadré d'équations : un tableau prend toute la largeur */
+.eq-item:has(table) { grid-column: 1 / -1; }
+.eq-item table { border-collapse: collapse; width: 100%; margin: 4px 0; font-size: 12.5px; }
+.eq-item th, .eq-item td { border-bottom: 1px solid rgba(148,163,184,0.2); padding: 4px 8px; text-align: left;
+  vertical-align: top; }
+.eq-item th { color: #fbbf24; font-weight: 600; }
+
+/* Bilan sonar : équation du sonar en tête d'onglet */
+.se-banner { border-left: 4px solid #64748b; background: rgba(15,23,42,0.6); padding: 10px 14px; margin: 6px 0 10px;
+             border-radius: 6px; }
+.se-banner.good { border-left-color: #a3e635; }
+.se-banner.bad { border-left-color: #fb7185; }
+.se-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #fbbf24; }
+.se-eq { font-size: 20px; font-weight: 600; margin: 4px 0; font-family: "Cambria Math", Georgia, serif; }
+.se-num { font-size: 15px; font-family: ui-monospace, Consolas, monospace; margin-bottom: 4px; }
+.se-verdict { font-weight: 600; margin-bottom: 4px; }
+.se-row td { border-top: 2px solid #fbbf24; }

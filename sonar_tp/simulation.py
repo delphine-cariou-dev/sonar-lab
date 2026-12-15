@@ -45,6 +45,7 @@ class PingParams:
     sonar: str = "coque"       # "coque" (sonar de coque) ou "remorque" (sonar remorqué à immersion variable)
     z_src: float = FRIGATE.immersion_sonar   # m, immersion de l'émetteur
     tow: float = 0.0           # m, longueur de remorque (corps remorqué derrière la frégate)
+    rmax_min: float = 0.0      # m, portée minimale de la coupe (ex. pour couvrir tout un écran PPI)
 
 
 def sonar_position(ship, tow):
@@ -74,10 +75,29 @@ def _ray_profile(env, ship, r, zb, lat_s, lon_s):
     return z, T, S
 
 
+def reaching_paths(env, ship, sub, p: PingParams):
+    """Familles de trajets (ns rebonds surface, nb rebonds fond, intensité I) qui atteignent le sous-marin,
+    faisceau omnidirectionnel.
+
+    Sert aux réglages conseillés : sans trajet sans rebond sur le fond (nb = 0), le sous-marin est dans la zone
+    d'ombre de la source. Même tracé de rayons que le ping, sans la partie signal."""
+    src = sonar_position(ship, p.tow)
+    dist, brg = range_bearing(src["lat"], src["lon"], sub["lat"], sub["lon"])
+    rmax = dist + 500.0                       # inutile d'aller au-delà du sous-marin
+    r_b, z_b, lat_s, lon_s = env.section(src["lat"], src["lon"], brg, rmax, n=700)
+    z_b = np.maximum(z_b, 2.0)
+    z, T, S = _ray_profile(env, src, r_b, z_b, lat_s, lon_s)
+    z_src = float(min(max(p.z_src, 2.0), max(float(z_b[0]) - 5.0, 2.0)))
+    res = trace(z, T, S, r_b, z_b, z_src=z_src, f_hz=p.f0, hs=0.0, sediment=p.sediment, rmax=rmax,
+                tilt_deg=0.0, beam_fn=lambda th: np.ones_like(th), n_rays=p.n_rays, max_angle=25.0, max_groups=None,
+                target=(dist, sub["depth"]))
+    return [dict(ns=g["ns"], nb=g["nb"], I=g["I"]) for g in res.target_groups], dist
+
+
 def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     src = sonar_position(ship, p.tow)
     dist, brg = range_bearing(src["lat"], src["lon"], sub["lat"], sub["lon"])
-    rmax = max(dist * 1.25, dist + 2000.0, 4000.0)
+    rmax = max(dist * 1.25, dist + 2000.0, 4000.0, p.rmax_min)
     r_b, z_b, lat_s, lon_s = env.section(src["lat"], src["lon"], brg, rmax, n=700)
     z_b = np.maximum(z_b, 2.0)
     z, T, S = _ray_profile(env, src, r_b, z_b, lat_s, lon_s)
@@ -138,14 +158,15 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
     lvl_y = to_db(P_y + 10 ** (floor / 10))
 
     # Détection
-    snr = dict()
+    # Bilan théorique (équation du sonar), calculé même si le bruit n'est pas ajouté au signal
+    NL_B = NL_spec + 10 * np.log10(B_eff) - DI
+    gain = 10 * np.log10(max(B_eff * p.Tp, 1.0))
+    DT = float(albersheim_snr_db(0.5, 1e-6))   # même Pfa que le seuil CFAR
+    snr = dict(NL_B=NL_B, gain=gain, DT=DT)
+    if np.isfinite(EL):
+        snr.update(snr_in=EL - NL_B, snr_out=EL - NL_B + gain, SE=EL - NL_B + gain - DT)
     det = []
     if p.bruit and np.isfinite(EL):
-        NL_B = NL_spec + 10 * np.log10(B_eff) - DI
-        gain = 10 * np.log10(max(B_eff * p.Tp, 1.0))
-        DT = float(albersheim_snr_db(0.5, 1e-6))   # même Pfa que le seuil CFAR
-        snr = dict(NL_B=NL_B, snr_in=EL - NL_B, gain=gain, snr_out=EL - NL_B + gain, DT=DT,
-                   SE=EL - NL_B + gain - DT)
         # fenêtres d'entraînement larges (1 s) et garde couvrant l'étalement des trajets multiples,
         # pour que les échos multitrajets ne masquent pas la cible ; Pfa = 1e-6
         thr = ca_cfar(P_y, n_train=int(1.0 * fs), n_guard=int((p.Tp + 0.3) * fs), pfa=1e-6)
@@ -221,7 +242,7 @@ def run_ping(env, ship, sub, p: PingParams, aspect_deg):
         warnings=warnings,
         stamp=dict(ship=dict(ship), sub=dict(sub), source=src), params={**asdict(p), "z_src": z_src},
         geo=dict(dist=dist, bearing=brg, aspect=aspect_deg),
-        section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl, shadow=res.shadow),
+        section=dict(r=r_b, zb=z_b), grid=dict(r=rc, z=zc, tl=res.tl, shadow=res.shadow, tt=res.travel_time),
         rays=res.rays_plot, eigen=G, arrivals=arr_info,
         budget=dict(SL=p.SL, TL=tl_target, TS=TS, EL=EL, NL_spec=NL_spec, DI=DI, wind=wind, hs=hs,
                     B_eff=B_eff, **snr),

@@ -260,6 +260,49 @@ SECTIONS = [
 # Infobulles (texte brut, avec retours à la ligne)
 # ---------------------------------------------------------------------------
 TIPS = {
+    "speed": "Vitesse du sous-marin, le long de son cap. Un seul ping ne la voit pas (pas d'effet Doppler ici) ;\n"
+             "elle apparaît dans l'onglet Waterfall : plus il va vite, plus sa trace est oblique.\n"
+             "Changer la vitesse demande de relancer le ping.",
+    "neyman": "Critère de Neyman-Pearson : on choisit d'abord le taux de fausses alarmes toléré (Pfa),\n"
+              "puis le seuil η sur P(sous-marin) qui le respecte, ce qui maximise la détection.\n"
+              "Pfa 5 % : seuil bas, on rate très peu de sous-marins mais plus de fausses alertes.\n"
+              "Pfa 1 % : seuil plus haut, moins de fausses alertes. Seuils lus sur le jeu de test.",
+    "mcm_seabed": "Type de fond : sable fin (lisse), rides de sable (stries régulières), fond rocheux\n"
+                  "(blocs qui font eux aussi des ombres : le cas difficile), ou relief réel Litto3D\n"
+                  "(MNT LIDAR 1 m du SHOM et de l'IGN, à télécharger dans data/litto3d/).",
+    "mcm_mines": "Mines posées sur le fond : cylindrique couchée (2 m × 0,53 m) ou tronconique\n"
+                 "(base 1 m, 0,6 m de haut). Coque métallique lisse : reflet spéculaire.",
+    "mcm_rocks": "Rochers de 0,6 à 2,2 m de large et 0,3 à 1,1 m de haut : leurres naturels,\n"
+                 "ils font un reflet et une ombre comme une mine.",
+    "mcm_alt": "Hauteur du drone au-dessus du fond. Plus haut : ombres plus courtes\n"
+               "(L = h·y/(H − h)). Règle pratique : environ 10 % de la portée.",
+    "mcm_freq": "Plus haute : meilleure résolution (λ = c/f plus petit) mais absorption plus forte,\n"
+                "donc portée plus courte (≈ 35 dB/km à 100 kHz, ≈ 120 dB/km à 500 kHz).",
+    "mcm_looks": "Moyennage incohérent de N pings (multi-look) : le chatoiement (speckle)\n"
+                 "est divisé par √N. Le niveau moyen ne change pas.",
+    "mcm_views": "Nombre de passes sur la même zone : 1, 2 (deux côtés opposés) ou 4 (quatre caps).\n"
+                 "Une ombre cachée sous un angle apparaît sous un autre. Les détections\n"
+                 "des passes sont regroupées par position puis classées.",
+    "mcm_sas": "SAS = Synthetic Aperture Sonar (sonar à synthèse d'ouverture) : on combine\n"
+               "de façon cohérente les pings successifs pour simuler une longue antenne.\n"
+               "Résolution D/2 ≈ 25 cm, la même à toutes les distances.",
+    "mcm_lat": "Sonar latéral classique (side-scan) : une image ligne par ligne, un ping par ligne.\n"
+               "Le faisceau s'élargit avec la distance : résolution r·λ/D (1,5 m à 100 m, 100 kHz).",
+    "mcm_rules": "Règles d'expert : hauteur par l'ombre 0,35-0,65 m, étendue ≤ 2,6 m,\n"
+                 "ombre régulière, reflet ≥ 6 dB. 4/4 = type mine, 3/4 = à vérifier.",
+    "mcm_cnn": "CNN = Convolutional Neural Network (réseau de neurones convolutif).\n"
+               "Il regarde la vignette reflet + ombre de chaque détection et donne p(mine).\n"
+               "Entraîné sur des levés simulés (ml/mines_generate.py puis ml/mines_cnn.py).",
+    "mcm_truth": "Croix = position réelle des objets (cyan : mine cylindrique, rose : tronconique, blanc : rocher),\n"
+                 "pour vérifier les détections. Un vrai opérateur ne l'a pas.",
+    "mcm_sound": "Les pings de la passe 1, un par mètre. Chaque ping : tic d'émission, silence de l'eau,\n"
+                 "puis le fond qui arrive à t = 2r/c. Reflet d'objet = clic ; ombre = trou.\n"
+                 "Ultrasons transposés à 1,5 kHz et ralentis ×3 pour être audibles.",
+    "ia": "Chaîne à deux étages. ① CFAR : sur l'écran complet, les échos au-dessus d'un seuil\n"
+          "réglé pour Pfa = 1e-5 par case deviennent des candidats (6 au plus). ② CNN : une vignette haute\n"
+          "résolution (32 faisceaux de 1° × 64 cases de 4 m) de chaque candidat est classée en\n"
+          "bruit / sous-marin / épave / banc. Objets aux niveaux physiques du ping (plafond 55 dB).\n"
+          "Modèle : ml/train_patches.py (données : ml/generate_patches.py).",
     "shadow": "Zone d'ombre (grisé, contour pointillé) : eau qu'aucun rayon n'atteint\n"
               "sans avoir rebondi sur le fond (trajets directs et réfléchis en surface).\n"
               "Calculée par le tracé de rayons de ce ping : elle dépend du type de sonar,\n"
@@ -285,7 +328,9 @@ TIPS = {
     "pulse": "CW : fréquence pure, bande ≈ 1/T, résolution δr = c·T/2, pas de gain de compression.\n"
              "LFM : balayage de la bande B, résolution δr = c/2B, gain du filtre adapté 10 log(B·T).",
     "tp": "Durée d'impulsion T.\nPlus T est long, plus l'énergie émise est grande (E = P·T).\n"
-          "En CW cela dégrade la résolution (c·T/2).",
+          "En CW cela dégrade la résolution (c·T/2).\n"
+          "Zone aveugle : on n'écoute pas pendant l'émission (c·T/2 devant le sonar) ;\n"
+          "l'appli coupe la détection jusqu'à c·(T + 0,2 s) (cercle rouge sur le PPI et la vue zoomée).",
     "bw": "Bande B de la LFM (ignorée en CW).\nRésolution δr = c/2B ; gain 10 log(B·T).",
     "tilt": "Site (inclinaison) du faisceau vertical, positif vers le bas.\n"
             "Diagramme : B(θ) = 10^(−0,3·((θ − site)/(ouverture/2))²), plancher −25 dB.",
